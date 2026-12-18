@@ -56,7 +56,9 @@ function panel() {
   const section = (title, body) => h("section", {}, h("h3", {}, title), body);
   const parts = [
     plan.pantry.length > 0 && section("In your kitchen", h("ul", { class: "tags" }, plan.pantry.map((p) => h("li", {}, p)))),
-    plan.recipe && section("Cooking", h("p", {}, [plan.recipe, ...plan.sides].join(" + "))),
+    plan.recipe && section("Cooking", h("div", {},
+      plan.image && h("img", { class: "art", src: plan.image, alt: "" }),
+      h("p", {}, [plan.recipe, ...plan.sides].join(" + ")))),
     plan.option && section(plan.option.fulfillment === "in_store" ? "Your trip" : "Your order", route(plan.option)),
     plan.order && section("Confirmed", h("p", { class: "good" }, plan.order)),
   ].filter(Boolean);
@@ -76,7 +78,8 @@ function remember(action, data, reply) {
     const added = action.context.items.filter((i) => i.include).map((i) => i.name);
     plan.pantry = data.mode === "saved" ? added : [...new Set([...plan.pantry, ...added])];
   } else if (action.name === "pick_recipe") {
-    plan = { ...plan, recipe: data.recipes.find((r) => r.id === action.context.recipe_id)?.title, sides: [], option: null, order: null };
+    const chosen = data.recipes.find((r) => r.id === action.context.recipe_id);
+    plan = { ...plan, recipe: chosen?.title, image: chosen?.image, sides: [], option: null, order: null };
   } else if (action.name === "choose_sides") {
     plan.sides = data.sides.filter((s) => action.context.side_ids.includes(s.id)).map((s) => s.title);
   } else if (action.name === "choose_plan") {
@@ -221,6 +224,33 @@ $("photo").addEventListener("change", (e) => { sendPhoto(e.target.files[0]); e.t
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => { e.preventDefault(); sendPhoto(e.dataTransfer.files[0]); });
 $("reset").addEventListener("click", reset);
+$("erase").addEventListener("click", () => {
+  if (busy) return;
+  $("confirm-erase").returnValue = "no";  // Escape keeps the data
+  $("confirm-erase").showModal();
+});
+$("confirm-erase").addEventListener("close", async () => {
+  if ($("confirm-erase").returnValue !== "yes") return;
+  busy = true;
+  let done = false;
+  try {
+    const token = await config.getToken();
+    const response = await fetch(`${config.apiBase}/customer`, {
+      method: "DELETE",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    done = response.ok;
+  } catch {
+    // reported below
+  }
+  busy = false;
+  if (done) {
+    reset();
+    add(bubble("agent", "Your saved data has been deleted."));
+  } else {
+    add(bubble("agent error", "I couldn't delete your data. Please try again in a moment."));
+  }
+});
 $("theme").addEventListener("click", () => {
   const dark = getComputedStyle(document.documentElement).colorScheme === "dark";
   document.documentElement.dataset.theme = dark ? "light" : "dark";

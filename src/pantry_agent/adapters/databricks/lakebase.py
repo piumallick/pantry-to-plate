@@ -53,6 +53,12 @@ CREATE TABLE IF NOT EXISTS {SCHEMA}.used_confirmation (
     used_at    timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS {SCHEMA}.conversation (
+    thread_id    text PRIMARY KEY,
+    customer_ref text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS conversation_customer ON {SCHEMA}.conversation (customer_ref);
+
 CREATE TABLE IF NOT EXISTS {SCHEMA}.turn_lock (
     thread_id  text PRIMARY KEY,
     holder     text NOT NULL,
@@ -60,8 +66,9 @@ CREATE TABLE IF NOT EXISTS {SCHEMA}.turn_lock (
 );
 """
 
-# Longer than any turn (API Management gives up at 120 s), so only a crash leaves one to expire.
-LOCK_SECONDS = 150
+# A turn renews its lock while it runs, so a crashed server frees the conversation soon.
+LOCK_SECONDS = 30
+RENEW_SECONDS = 10
 
 
 def make_pool(
@@ -170,6 +177,33 @@ class LakebaseProfiles:
                 (customer_ref, Jsonb(profile.model_dump(mode="json"))),
             )
 
+    def delete(self, customer_ref: str) -> None:
+        with self._pool.connection() as conn:
+            conn.execute("DELETE FROM customer_profile WHERE customer_ref = %s", (customer_ref,))
+
+
+class LakebaseConversations:
+    def __init__(self, pool: ConnectionPool) -> None:
+        self._pool = pool
+
+    def record(self, customer_ref: str, thread_id: str) -> None:
+        with self._pool.connection() as conn:
+            conn.execute(
+                "INSERT INTO conversation VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                (thread_id, customer_ref),
+            )
+
+    def threads(self, customer_ref: str) -> list[str]:
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT thread_id FROM conversation WHERE customer_ref = %s", (customer_ref,)
+            ).fetchall()
+        return [r["thread_id"] for r in rows]
+
+    def forget(self, thread_id: str) -> None:
+        with self._pool.connection() as conn:
+            conn.execute("DELETE FROM conversation WHERE thread_id = %s", (thread_id,))
+
 
 class LakebaseUsedTokens:
     """Makes "a confirmation works once" true across all servers."""
@@ -208,15 +242,33 @@ class LakebaseTurnLock:
                 " WHERE turn_lock.expires_at < now() RETURNING holder",
                 (thread_id, holder, LOCK_SECONDS),
             ).fetchone()
+        done = threading.Event()
+        if row is not None:
+            threading.Thread(
+                target=self._renew, args=(thread_id, holder, done), daemon=True
+            ).start()
         try:
             yield row is not None
         finally:
+            done.set()
             if row is not None:
                 with self._pool.connection() as conn:
                     conn.execute(
                         "DELETE FROM turn_lock WHERE thread_id = %s AND holder = %s",
                         (thread_id, holder),
                     )
+
+    def _renew(self, thread_id: str, holder: str, done: threading.Event) -> None:
+        while not done.wait(RENEW_SECONDS):
+            try:
+                with self._pool.connection() as conn:
+                    conn.execute(
+                        "UPDATE turn_lock SET expires_at = now() + make_interval(secs => %s)"
+                        " WHERE thread_id = %s AND holder = %s",
+                        (LOCK_SECONDS, thread_id, holder),
+                    )
+            except Exception:
+                log.exception("Could not renew a turn lock")
 
 
 def purge(pool: ConnectionPool, days: int) -> int:
@@ -237,6 +289,7 @@ def purge(pool: ConnectionPool, days: int) -> int:
         with lock.hold(row["thread_id"]) as free:
             if free:  # in use right now: it is no longer old
                 saver.delete_thread(row["thread_id"])
+                LakebaseConversations(pool).forget(row["thread_id"])
                 deleted += 1
     with pool.connection() as conn:
         # Confirmations expire after minutes, so day-old records guard nothing.

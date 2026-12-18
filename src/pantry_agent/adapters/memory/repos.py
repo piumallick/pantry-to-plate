@@ -182,6 +182,9 @@ class MemoryProfiles:
     def get(self, customer_ref):
         return self.profiles.get(customer_ref, UserProfile())
 
+    def delete(self, customer_ref):
+        self.profiles.pop(customer_ref, None)
+
 
 def sample_ports() -> Ports:
     return Ports(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
@@ -14,7 +14,7 @@ from pydantic import BaseModel, ValidationError
 
 from pantry_agent.core.images import strip_jpeg_metadata
 from pantry_agent.core.model import ModelClient, ModelError
-from pantry_agent.core.ports import GeoPoint, TurnLock
+from pantry_agent.core.ports import ConversationIndex, GeoPoint, Ports, TurnLock
 from pantry_agent.core.ui.composers import compose, fallback_text
 
 
@@ -100,6 +100,20 @@ class LocalTurnLock:
                     self._busy.discard(thread_id)
 
 
+class LocalConversations:
+    def __init__(self) -> None:
+        self._owner: dict[str, str] = {}
+
+    def record(self, customer_ref: str, thread_id: str) -> None:
+        self._owner[thread_id] = customer_ref
+
+    def threads(self, customer_ref: str) -> list[str]:
+        return [t for t, owner in self._owner.items() if owner == customer_ref]
+
+    def forget(self, thread_id: str) -> None:
+        self._owner.pop(thread_id, None)
+
+
 class AgentSession:
     """`thread_id` names a conversation, `customer_ref` comes from the login.
 
@@ -119,18 +133,40 @@ class AgentSession:
         model: ModelClient | None = None,
         known_names: list[str] | None = None,
         lock: TurnLock | None = None,
+        conversations: ConversationIndex | None = None,
+        ports: Ports | None = None,
     ) -> None:
         """model and known_names are only needed for photos."""
         self._graph = graph
         self._model = model
         self._known_names = known_names or []
         self._lock = lock or LocalTurnLock()
+        self._conversations = conversations or LocalConversations()
+        self._ports = ports
 
     def send_text(self, thread_id: str, customer_ref: str, location: GeoPoint, text: str) -> Turn:
         return _collect(self.stream_text(thread_id, customer_ref, location, text))
 
     def send_action(self, thread_id: str, customer_ref: str, message: dict) -> Turn:
         return _collect(self.stream_action(thread_id, customer_ref, message))
+
+    def erase_customer(self, customer_ref: str) -> None:
+        """Delete their conversations, saved pantry and profile, allergies included.
+
+        Orders already placed belong to the order system and are not touched.
+        Raises BusyError, deleting nothing, if a conversation is mid-turn.
+        """
+        if self._ports is None:
+            raise RuntimeError("this session was built without access to stored data")
+        threads = self._conversations.threads(customer_ref)
+        with ExitStack() as held:
+            if not all([held.enter_context(self._lock.hold(t)) for t in threads]):
+                raise BusyError("a conversation is still being worked on")
+            for thread_id in threads:
+                self._graph.checkpointer.delete_thread(thread_id)
+                self._conversations.forget(thread_id)
+            self._ports.pantry.save(customer_ref, [])
+            self._ports.profiles.delete(customer_ref)
 
     def _one_at_a_time(self, thread_id: str, start: Callable[[], Iterator[dict]]) -> Iterator[dict]:
         with self._lock.hold(thread_id) as free:
@@ -222,6 +258,7 @@ class AgentSession:
         owner = state.values.get("customer_ref")
         if owner is not None and owner != customer_ref:
             raise PermissionError("this conversation belongs to someone else")
+        self._conversations.record(customer_ref, thread_id)
         return config, state.interrupts[0] if state.interrupts else None
 
     def _run(self, value: Any, config: dict) -> Iterator[dict]:

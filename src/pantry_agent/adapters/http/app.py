@@ -3,6 +3,7 @@
     POST /api/v1/conversations/{id}/messages   {"text": ..., "location": {"lat", "lon"}}
     POST /api/v1/conversations/{id}/actions    an A2UI 1.0 client "action" message
     POST /api/v1/conversations/{id}/photos     {"image": base64 JPEG, "location": {...}}
+    DELETE /api/v1/customer                    delete the customer's stored data
 
 Trust: the server never sees customer logins. The edge (API Management) checks
 the login, then sets X-Customer-Ref, replacing anything the client sent, and
@@ -102,6 +103,13 @@ def create_app(session: AgentSession, edge_key: str) -> FastAPI:
             return respond(lambda: session.stream_photo(thread_id, who, body.location, data))
         except (binascii.Error, BadPhotoError):
             raise HTTPException(400, "send a JPEG photo under 4 MB") from None
+
+    @app.delete("/api/v1/customer", status_code=204)
+    def erase(who: str = Depends(customer)) -> None:
+        try:
+            session.erase_customer(who)
+        except BusyError:
+            raise HTTPException(409, "still working on your last message") from None
 
     return app
 

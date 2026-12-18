@@ -138,7 +138,7 @@ failed" warning. The package calls, the table property and the permissions are u
       your testers
 - [ ] Create the named values listed at the top of `edge/apim-policy.xml`
 - [ ] Add an API with the three POST operations `messages`, `actions` and `photos`
-      under `/v1/conversations/{id}/`; apply the policy
+      under `/v1/conversations/{id}/`, plus `DELETE /v1/customer`; apply the policy
 - [ ] Keep request and response body logging off for this API
 
 **Checks**

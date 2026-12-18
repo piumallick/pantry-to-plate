@@ -142,6 +142,14 @@ class PurchaseHistory(Protocol):
         ...
 
 
+class ConversationIndex(Protocol):
+    """Which conversations are whose, so that they can all be found and deleted."""
+
+    def record(self, customer_ref: str, thread_id: str) -> None: ...
+    def threads(self, customer_ref: str) -> Sequence[str]: ...
+    def forget(self, thread_id: str) -> None: ...
+
+
 class TurnLock(Protocol):
     def hold(self, thread_id: str) -> AbstractContextManager[bool]:
         """Yields False, without waiting, if the conversation is already being worked on."""
@@ -150,6 +158,7 @@ class TurnLock(Protocol):
 
 class ProfileRepo(Protocol):
     def get(self, customer_ref: str) -> UserProfile: ...
+    def delete(self, customer_ref: str) -> None: ...
 
 
 @dataclass(frozen=True)

@@ -75,5 +75,10 @@ def explain_options(model: ModelClient, options: list[dict], all_stores: Collect
     try:
         text = model.explain(facts)
     except ModelError:
-        return template(facts)
-    return text if is_faithful(text, facts, all_stores) else template(facts)
+        text = ""
+    if not is_faithful(text, facts, all_stores):
+        text = template(facts)
+    # Added by code, so it can't be left out by a model.
+    if any(o.get("travel_estimated") for o in options):
+        text += " Travel times are estimated."
+    return text

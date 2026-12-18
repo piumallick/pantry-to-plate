@@ -55,7 +55,7 @@ class App:
     def __init__(self, ports=None):
         self.orders = MemoryOrderGateway()
         deps = Deps(ports or sample_ports(), ScriptedModel(), self.orders, Confirmations(b"k"))
-        self.session = AgentSession(build_graph(deps, InMemorySaver()))
+        self.session = AgentSession(build_graph(deps, InMemorySaver()), ports=deps.ports)
         self.surface = None
         self.turn = None
 

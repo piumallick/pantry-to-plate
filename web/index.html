@@ -18,6 +18,7 @@
       <label class="field">Starting from <select id="location"></select></label>
       <button id="theme" class="ghost" type="button">Light / dark</button>
       <button id="reset" class="ghost" type="button">New chat</button>
+      <button id="erase" class="ghost" type="button">Delete my data</button>
     </div>
   </header>
   <p id="banner" class="banner" hidden></p>
@@ -38,5 +39,15 @@
     </main>
     <aside id="panel" class="panel" aria-label="Your plan"></aside>
   </div>
+  <dialog id="confirm-erase" aria-labelledby="erase-title">
+    <form method="dialog">
+      <h2 id="erase-title">Delete your data?</h2>
+      <p>This deletes your saved pantry, your preferences <strong>including allergies</strong>, and your chats. It can't be undone. Orders you've placed stay with the store.</p>
+      <div class="dialog-actions">
+        <button value="no" autofocus>Keep my data</button>
+        <button value="yes" class="danger">Delete everything</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

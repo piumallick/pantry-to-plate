@@ -36,3 +36,5 @@ class Recipe(BaseModel):
     source: RecipeSource = RecipeSource.CURATED
     # Sides are offered alongside a main dish, not suggested as dinner.
     is_side: bool = False
+    # Where to fetch a picture: a path the web app serves, or the retailer's own URL.
+    image: str | None = None

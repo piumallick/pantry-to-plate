@@ -47,7 +47,7 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
 
     edge_key = required("PANTRY_EDGE_KEY", "local-development-key")
     secret = required("PANTRY_CONFIRM_SECRET", "local-development-secret").encode()
-    ports, used_tokens, lock = sample_ports(), None, None
+    ports, used_tokens, lock, conversations = sample_ports(), None, None, None
     if env.get("PANTRY_MAPS_KEY") or not dev:
         maps = AzureMapsTravel(required("PANTRY_MAPS_KEY", ""), fallback=ports.travel)
         ports = replace(ports, travel=maps)
@@ -74,6 +74,7 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
         )
         used_tokens = lakebase.LakebaseUsedTokens(pool)
         lock = lakebase.LakebaseTurnLock(pool)
+        conversations = lakebase.LakebaseConversations(pool)
         lakebase.start_purging(pool, int(env.get("PANTRY_RETENTION_DAYS") or 30))
         saver = lakebase.checkpointer(pool)
     else:
@@ -93,7 +94,7 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
 
     deps = Deps(ports, model, MemoryOrderGateway(), Confirmations(secret, used_tokens))
     known = [i.name for i in ports.catalog.ontology().values()]
-    session = AgentSession(build_graph(deps, saver), model, known, lock)
+    session = AgentSession(build_graph(deps, saver), model, known, lock, conversations, ports)
     return create_app(session, edge_key)
 
 

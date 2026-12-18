@@ -110,3 +110,9 @@ def test_a_busy_conversation_answers_409():
     app = build_app({"PANTRY_DEV": "1"})
     with TestClient(app) as client, patch.object(AgentSession, "stream_text", busy):
         assert say(client, "I have rice").status_code == 409
+
+
+def test_a_customer_can_delete_their_data(client):
+    events(say(client, "I have garlic"))
+    assert client.delete("/api/v1/customer", headers=headers()).status_code == 204
+    assert client.delete("/api/v1/customer").status_code == 401

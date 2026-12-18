@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -165,3 +166,22 @@ def test_old_conversations_are_deleted_and_recent_ones_kept(pool):
     assert not state(old) and state(recent)
     with pytest.raises(ValueError):
         lakebase.purge(pool, 0)
+
+
+def test_a_running_turn_keeps_its_lock_past_the_expiry(pool, monkeypatch):
+    monkeypatch.setattr(lakebase, "LOCK_SECONDS", 1)
+    monkeypatch.setattr(lakebase, "RENEW_SECONDS", 0.2)
+    thread = uuid.uuid4().hex
+    with lakebase.LakebaseTurnLock(pool).hold(thread):
+        time.sleep(1.5)
+        with lakebase.LakebaseTurnLock(pool).hold(thread) as free:
+            assert not free
+
+
+def test_conversations_can_be_found_by_customer(pool):
+    index, customer = lakebase.LakebaseConversations(pool), someone()
+    index.record(customer, "thread-a-" + customer)
+    index.record(customer, "thread-a-" + customer)
+    assert index.threads(customer) == ["thread-a-" + customer]
+    index.forget("thread-a-" + customer)
+    assert index.threads(customer) == []

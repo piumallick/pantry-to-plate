@@ -8,7 +8,8 @@ const LABELS = { recommended: "Recommended", fastest: "Fastest", cheapest: "Chea
 let groups = 0;
 const hue = (text) => [...text].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);
 
-function art(title) {
+function art(title, image) {
+  if (image) return h("img", { class: "art", src: image, alt: "", loading: "lazy" });
   const node = h("span", { class: "art", "aria-hidden": "true" }, title.slice(0, 1));
   node.style.setProperty("--hue", hue(title));
   return node;
@@ -54,7 +55,7 @@ function RecipeCardList(node, model) {
     meter.firstChild.style.width = `${Math.round(recipe.coverage * 100)}%`;
     return h("label", { class: "card" },
       h("input", { type: "radio", name, checked: model.get(node.selected) === recipe.id, onchange: () => model.set(node.selected, recipe.id) }),
-      art(recipe.title),
+      art(recipe.title, recipe.image),
       h("strong", {}, recipe.title),
       h("span", { class: "meta" }, `${recipe.time_min} min`),
       meter,
@@ -74,7 +75,7 @@ function SidesCarousel(node, model) {
           model.set(node.selected, [...chosen]);
         },
       }),
-      art(side.title),
+      art(side.title, side.image),
       h("strong", {}, side.title),
       h("span", { class: "meta" }, `${side.time_min} min`))));
 }

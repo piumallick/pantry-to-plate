@@ -26,6 +26,7 @@ def recipe_card(match: RecipeMatch) -> dict:
     return {
         "id": match.recipe.id,
         "title": match.recipe.title,
+        "image": match.recipe.image,
         "time_min": match.recipe.time_min,
         "coverage": round(match.gap.coverage, 2),
         "to_buy": len(match.gap.to_buy),

@@ -278,7 +278,9 @@ def build_graph(deps: Deps, checkpointer: Any):
         sides = safe_sides(ports, state["customer_ref"], state["recipe_id"])
         if not sides:
             return Command(goto="check_items")
-        rows = [{"id": r.id, "title": r.title, "time_min": r.time_min} for r in sides]
+        rows = [
+            {"id": r.id, "title": r.title, "time_min": r.time_min, "image": r.image} for r in sides
+        ]
         answer = interrupt({"surface": "SidesCarousel", "sides": rows})
         if (command := typed(answer)) is not None:
             return command

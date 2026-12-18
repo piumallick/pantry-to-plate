@@ -77,6 +77,7 @@ def _recipe(key: str, title: str, minutes: int, *lines, side: bool = False) -> R
         time_min=minutes,
         ingredients=ingredients,
         is_side=side,
+        image=f"images/{key}.svg",
     )
 
 

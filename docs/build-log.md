@@ -412,3 +412,18 @@ and API Management on different addresses also need a CORS policy, not written y
 
 **Tested** against a local Postgres, not Lakebase. **Still open:** no way yet for a customer to
 delete their saved data on request; the model's one-line explanation doesn't say "estimated".
+
+## Step 15: delete my data, recipe pictures, new colours
+
+| Rule | Why |
+|---|---|
+| `DELETE /api/v1/customer` removes chats, saved pantry and profile | The customer's right to be forgotten. Placed orders belong to the order system. |
+| The screen warns that allergies are forgotten too | Forgetting them silently could be dangerous. |
+| Refused (409), deleting nothing, while a turn is running | A running turn would write data back. |
+| A turn's lock lasts 30 s and is renewed | A crashed server frees the conversation within 30 s. |
+| "Travel times are estimated" is added by code | A model can't leave it out. |
+| Recipes may carry a picture address | Sample pictures are drawn for this project; a retailer supplies its own. |
+| Colours follow kroger.com; no logo or name used | Requested look, without passing as theirs. |
+
+**Still open:** 30-day retention is a default to agree with privacy. Pictures from another host
+need adding to the web page's content policy. Data held by the model service or logs is not covered.
