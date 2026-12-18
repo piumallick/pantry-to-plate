@@ -177,3 +177,9 @@ button.link { border: 0; background: none; padding: 0; color: var(--accent); tex
 .id-line.a2-Row { justify-content: space-between; flex-wrap: nowrap; }
 .id-cartTotal { font-weight: 700; }
 .id-notice { border: 1px solid var(--warn); color: var(--warn); border-radius: 8px; padding: .5rem .75rem; }
+.id-map.a2-Image { border: 1px solid var(--line); filter: none; }
+.id-nearby.a2-List { gap: .1rem; }
+.id-mapNote { color: var(--muted); font-size: .75rem; }
+dialog:has(img) { width: min(44rem, 94vw); max-width: none; }
+dialog img { margin-bottom: .75rem; }
+.panel .route { margin-bottom: .5rem; }

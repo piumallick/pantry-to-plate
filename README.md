@@ -26,6 +26,7 @@ tomato omelette and garlic butter rice.
 - Recipes with allergy, time and pantry rules; sides
 - Store options weighing price, travel, stops, stock certainty and substitutions; delivery and
   pickup, with a signed confirmation before any order
+- A map of you and nearby stores, with the nearest marked and each option's route drawn
 - Recipes written by the model for dishes we lack, checked, labelled and queued for review
 - "Delete my data", conversation expiry (30 days)
 

@@ -174,5 +174,7 @@ failed" warning. The package calls, the table property and the permissions are u
 - Conversations are deleted after 30 days (`PANTRY_RETENTION_DAYS`); agree the period with privacy
 - Secrets have no rotation plan
 - The web app is a prototype: it isn't hosted anywhere or embedded in the retailer's app
+- The store map has no streets and uses straight-line distances; for a street map use
+  Azure Maps or the retailer's map component
 - Recipe photos are stand-ins from Wikimedia Commons; use the retailer's own
 - Kroger-like colours: get brand approval before presenting it as Kroger

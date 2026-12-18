@@ -560,3 +560,16 @@ out the messages between the old and new screen: update in place, or delete and 
 
 **Checked.** Test suite; the official `@a2ui/web_core` accepted a sample of every message type
 and drew a delivery order from start to finish (a throwaway check, not part of the tests).
+
+## Step 28: store map and device location
+
+**What.** The store screen shows you and the nearby stores on a map, numbered by distance, with
+the nearest ringed and the recommended route drawn; "Show on map" does the same per option. The
+web app can start from the device's location.
+
+**Why this way.** The map is an SVG in a standard `Image`, so every renderer shows it and no map
+service learns where the shopper is.
+
+**For your review.** No streets; distances are straight-line (travel times still come from the
+routing adapter). The sample stores are only around Chicago, so a location more than 30 miles
+away is declined.

@@ -337,6 +337,8 @@ cost(P) = travel_minutes(P)
 - Client-side checks: amount is a number, a side is ticked, the delivery time matches the quote.
   The server enforces the rules that matter whether or not the client does.
 - Catalog negotiation: screens use only catalogs the renderer lists.
+- The map is an SVG `Image` drawn by us (`core/ui/maps.py`): to scale, no streets, no map
+  service. A street map needs a map provider and a decision to send it the shopper's position.
 - Our HTTP transport: `GET /api/v1/capabilities`, the `A2UI-Renderer-Capabilities` header, and
   `action` and `error` messages on the actions route.
 - The recipe fallback writes ingredients only, with no instructions, and unreviewed recipes are

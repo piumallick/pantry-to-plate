@@ -18,6 +18,8 @@ from collections.abc import Callable, Collection
 from decimal import Decimal
 from pathlib import Path
 
+from pantry_agent.core.ui.maps import map_url, miles, nearest_first
+
 VERSION = "1.0"
 CATALOG_PATH = Path(__file__).with_name("catalog.json")
 CATALOG_ID = json.loads(CATALOG_PATH.read_text())["catalogId"]
@@ -314,17 +316,70 @@ def _plan(option: dict) -> dict:
 
 
 def _plans(screen: dict, custom: bool):
-    data = {
-        "options": [_plan(o) for o in screen["options"]],
-        "explanation": screen.get("explanation", ""),
-    }
+    home, stores = screen.get("home"), screen.get("stores") or []
+    options = [_plan(o) for o in screen["options"]]
+    data = {"options": options, "explanation": screen.get("explanation", "")}
+    overview, card_map = [], []
+    if home and stores:
+        best = screen["options"][0]  # the recommended one comes first
+        delivery = best["fulfillment"] == "delivery"
+        for row, option in zip(options, screen["options"], strict=True):
+            sends = option["fulfillment"] == "delivery"
+            row["map_url"] = map_url(home, stores, option["stores"], sends)
+        data["map_url"] = map_url(home, stores, best["stores"], delivery)
+        data["map_title"] = "Map of your location and nearby stores"
+        data["nearby"] = [
+            {
+                "text": f"{number}. {s['name']} · {miles(home, s):.1f} mi"
+                + (" · nearest" if number == 1 else "")
+                + (" · recommended" if s["id"] in best["stores"] else "")
+            }
+            for number, s in enumerate(nearest_first(home, stores), start=1)
+        ]
+        overview = [
+            _c(
+                "map",
+                "Image",
+                url=_bind("/map_url"),
+                description=_bind("/map_title"),
+                fit="contain",
+                variant="largeFeature",
+            ),
+            _c("nearby", "List", children=_each("nearbyStore", "/nearby")),
+            _text("nearbyStore", _bind("text"), variant="caption"),
+            _text(
+                "mapNote",
+                "Not a street map: positions are to scale, lines and distances are straight.",
+                variant="caption",
+            ),
+        ]
+        card_map = [
+            _c("planMap", "Modal", trigger="mapLabel", content="routeMap"),
+            _text("mapLabel", "Show on map"),
+            _c(
+                "routeMap",
+                "Image",
+                url=_bind("map_url"),
+                description=_bind("route"),
+                fit="contain",
+                variant="largeFeature",
+            ),
+        ]
     body = [
         _c("options", "List", children=_each("planCard", "/options")),
         _c("planCard", "Card", child="planBody"),
         _c(
             "planBody",
             "Column",
-            children=["badges", "figures", "route", "skipped", "planItems", "choose"],
+            children=[
+                "badges",
+                "figures",
+                "route",
+                "skipped",
+                "planItems",
+                *(["planMap"] if card_map else []),
+                "choose",
+            ],
         ),
         _text("badges", _bind("badges"), variant="caption"),
         _c("figures", "Row", children=["total", "travel", "stock"], align="end"),
@@ -339,7 +394,9 @@ def _plans(screen: dict, custom: bool):
         _text("itemLine", _bind("text")),
         *_button("choose", "Choose", "choose_plan", {"option_id": _bind("id")}),
     ]
-    return "How do you want to get the rest?", body, ["options"], [], data
+    shown = [*(c["id"] for c in overview if c["id"] != "nearbyStore"), "options"]
+    title = "How do you want to get the rest?"
+    return title, [*overview, *body, *card_map], shown, [], data
 
 
 def _cart(screen: dict, custom: bool):
@@ -503,4 +560,5 @@ def fallback_text(screen: dict) -> str:
     if "total" in data:
         rows.append(f"Total ${data['total']}. {data['notice']}".strip())
     note = [data["explanation"]] if data.get("explanation") else []
-    return "\n".join([title, *note, *rows])
+    near = ["Stores near you:", *(s["text"] for s in data["nearby"])] if "nearby" in data else []
+    return "\n".join([title, *note, *rows, *near])

@@ -80,6 +80,7 @@ class State(TypedDict, total=False):
     confirmed: list[str]
     denied: list[str]
     options: list[dict]
+    nearby: list[dict]  # the stores considered, for the map
     option_id: str
     draft: dict
     slots: list[dict]
@@ -401,7 +402,8 @@ def build_graph(deps: Deps, checkpointer: Any):
             reply = f"No nearby store sells what's missing for {title}."
             return Command(goto=END, update={"reply": reply})
         explanation = explain_options(deps.model, options, list(store_names.values()))
-        update = {"options": options, "explanation": explanation}
+        nearby = [{"id": s.id, "name": s.name, **s.location.model_dump()} for s in stores]
+        update = {"options": options, "explanation": explanation, "nearby": nearby}
         return Command(goto="choose_plan", update=update)
 
     def choose_plan(state: State) -> Command:
@@ -410,6 +412,8 @@ def build_graph(deps: Deps, checkpointer: Any):
                 "surface": "PlanComparison",
                 "options": state["options"],
                 "explanation": state["explanation"],
+                "home": state["location"],
+                "stores": state.get("nearby", []),
             }
         )
         if (command := typed(answer)) is not None:

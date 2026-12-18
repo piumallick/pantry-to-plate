@@ -9,6 +9,8 @@ const config = {
     { name: "Sample: downtown Chicago", lat: 41.88, lon: -87.64 },
     { name: "Sample: north of downtown", lat: 41.92, lon: -87.65 },
     { name: "Sample: south of downtown", lat: 41.84, lon: -87.63 },
+    // Read from the device when picked. The sample stores only cover one area.
+    { name: "My current location", device: true, maxMiles: 30 },
   ],
   ...window.PANTRY_CONFIG,
 };
@@ -68,7 +70,9 @@ function panel() {
     plan.recipe && section("Cooking", h("div", {},
       plan.image && h("img", { class: "art", src: plan.image, alt: "" }),
       h("p", {}, [plan.recipe, ...plan.sides].join(" + ")))),
-    plan.option && section(plan.option.fulfillment === "in_store" ? "Your trip" : "Your order", route(plan.option)),
+    plan.option && section(plan.option.fulfillment === "in_store" ? "Your trip" : "Your order", h("div", {},
+      route(plan.option),
+      plan.option.map_url && h("img", { class: "art", src: plan.option.map_url, alt: "Map of your route" }))),
     plan.order && section("Confirmed", h("p", { class: "good" }, plan.order)),
   ].filter(Boolean);
   $("panel").replaceChildren(h("h2", {}, "Your plan"),
@@ -243,8 +247,36 @@ async function press(action) {
   if (result) remember(action, data, result.text);
 }
 
+let chosenPlace = 0;
+
+// Asks the browser for the position; goes back to the previous choice if it can't be used.
+function pickLocation() {
+  const index = Number($("location").value);
+  const place = config.locations[index];
+  const keep = () => { chosenPlace = index; };
+  if (!place.device) return keep();
+  const refuse = (why) => {
+    $("location").value = chosenPlace;
+    add(bubble("agent error", why));
+  };
+  if (!navigator.geolocation) return refuse("This browser can't share a location.");
+  navigator.geolocation.getCurrentPosition(
+    ({ coords }) => {
+      const sample = config.locations[0];
+      const east = (coords.longitude - sample.lon) * Math.cos((sample.lat * Math.PI) / 180);
+      const away = Math.hypot(coords.latitude - sample.lat, east) * 69;  // miles, roughly
+      if (away > place.maxMiles)
+        return refuse(`You're about ${Math.round(away)} miles from the sample stores, which are made up and only around Chicago. Using the sample location instead.`);
+      Object.assign(place, { lat: coords.latitude, lon: coords.longitude });
+      keep();
+    },
+    () => refuse("I couldn't read your location, so I kept the previous one."),
+    { timeout: 10000 },
+  );
+}
+
 const here = () => {
-  const { lat, lon } = config.locations[$("location").value];
+  const { lat, lon } = config.locations[chosenPlace];
   return { lat, lon };
 };
 
@@ -328,6 +360,7 @@ $("theme").addEventListener("click", () => {
   document.documentElement.dataset.theme = dark ? "light" : "dark";
 });
 $("location").replaceChildren(...config.locations.map((l, i) => h("option", { value: i }, l.name)));
+$("location").addEventListener("change", pickLocation);
 $("chips").replaceChildren(...CHIPS.map((text) => h("button", { type: "button", class: "chip", onclick: () => say(text) }, text)));
 fetch("/dev-info").then((r) => (r.ok ? r.json() : null)).then((info) => {
   if (!info) return;
