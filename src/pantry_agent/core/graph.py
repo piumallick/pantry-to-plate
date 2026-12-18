@@ -1,0 +1,403 @@
+"""The conversation, as a LangGraph state machine.
+
+    understand -> confirm_pantry -> suggest -> pick_recipe -> offer_sides
+               -> check_items -> plan -> choose_plan -> draft_order -> confirm_order -> END
+
+Nodes that need the user call interrupt(): the graph saves its state and stops.
+The next request resumes it with the user's answer.
+
+Two rules to keep when editing:
+  * A node with interrupt() runs again from the top when resumed, so nothing
+    before the interrupt may have a side effect.
+  * State holds only plain JSON values, so any checkpoint store can save it and
+    the UI layer can read it directly.
+
+Answers are either a button press ({"recipe_id": ...}) or typed text
+({"text": ...}); typed text goes back to `understand`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+from pydantic import ValidationError
+
+from pantry_agent.core import views
+from pantry_agent.core.domain.gap import GapStatus
+from pantry_agent.core.domain.pantry import PantryItem, PantrySource
+from pantry_agent.core.domain.quantities import Quantity, Unit, UnknownUnitError
+from pantry_agent.core.domain.substitutions import pantry_substitutes
+from pantry_agent.core.explain import explain_options
+from pantry_agent.core.model import ModelClient, ModelError, ParsedItem
+from pantry_agent.core.orders import (
+    ConfirmationError,
+    Confirmations,
+    OrderDraft,
+    OrderGateway,
+    Slot,
+)
+from pantry_agent.core.ports import Channel, GeoPoint, Ports
+from pantry_agent.core.service import (
+    NEAREST_STORES,
+    check_gap,
+    plan_shopping,
+    safe_sides,
+    safe_substitutions,
+    suggest_recipes,
+)
+
+HELP = 'Tell me what you have ("I have rice and garlic") or ask what you can cook.'
+
+
+class State(TypedDict, total=False):
+    # Given by the caller with each message.
+    customer_ref: str
+    location: dict[str, float]
+    message: str
+    # Built up during the conversation.
+    parsed_items: list[dict]
+    max_time_min: int | None
+    recipes: list[dict]
+    recipe_id: str | None
+    side_ids: list[str]
+    swapped: list[str]
+    confirmed: list[str]
+    denied: list[str]
+    options: list[dict]
+    option_id: str
+    draft: dict
+    slots: list[dict]
+    notice: str
+    explanation: str
+    reply: str
+
+
+@dataclass(frozen=True)
+class Deps:
+    ports: Ports
+    model: ModelClient
+    orders: OrderGateway
+    confirmations: Confirmations
+
+
+def build_graph(deps: Deps, checkpointer: Any):
+    ports = deps.ports
+
+    def names() -> dict[str, str]:
+        """Every name and synonym -> ingredient id."""
+        return {
+            name.lower(): i.id
+            for i in ports.catalog.ontology().values()
+            for name in (i.name, *i.synonyms)
+        }
+
+    def typed(answer: Any) -> Command | None:
+        """If the user typed something instead of pressing a button, go re-read it."""
+        if isinstance(answer, dict) and "text" in answer:
+            return Command(goto="understand", update={"message": str(answer["text"])})
+        return None
+
+    def understand(state: State) -> Command:
+        try:
+            parsed = deps.model.parse_message(state["message"], list(names()))
+        except ModelError:
+            busy = "I'm having trouble understanding messages right now. Please try again."
+            return Command(goto=END, update={"reply": busy})
+        update: dict = {"max_time_min": parsed.max_time_min, "reply": ""}
+        if parsed.intent == "pantry" and parsed.items:
+            update["parsed_items"] = [i.model_dump() for i in parsed.items]
+            return Command(goto="confirm_pantry", update=update)
+        if parsed.intent == "recipes":
+            # A new request: forget the earlier choice and answers.
+            update |= {
+                "recipe_id": None,
+                "side_ids": [],
+                "swapped": [],
+                "confirmed": [],
+                "denied": [],
+            }
+            return Command(goto="suggest", update=update)
+        return Command(goto=END, update={"reply": HELP})
+
+    def confirm_pantry(state: State) -> Command:
+        known = names()
+        found, unknown = [], []
+        for raw in state["parsed_items"]:
+            item = ParsedItem(**raw)
+            ingredient_id = known.get(item.name.lower())
+            if ingredient_id is None:
+                unknown.append(item.name)  # never guess an ingredient
+                continue
+            found.append(views.pantry_row(ingredient_id, item.name, item.amount, _unit(item.unit)))
+        answer = interrupt({"surface": "PantryConfirm", "items": found, "unknown": unknown})
+        if (command := typed(answer)) is not None:
+            return command
+
+        try:  # the user may have edited amounts or unticked rows
+            saved = [_pantry_item(row) for row in answer["items"]]
+        except (AttributeError, KeyError, TypeError, ValueError, ValidationError):
+            return Command(goto="confirm_pantry")
+        ontology = ports.catalog.ontology()
+        if any(i.ingredient_id not in ontology for i in saved):
+            return Command(goto="confirm_pantry")
+
+        customer = state["customer_ref"]
+        merged = {i.ingredient_id: i for i in ports.pantry.get(customer)}
+        merged |= {i.ingredient_id: i for i in saved}
+        ports.pantry.save(customer, list(merged.values()))
+
+        # Already cooking something? Re-check it rather than starting over.
+        next_node = "check_items" if state.get("recipe_id") else "suggest"
+        had = {i.ingredient_id for i in saved}
+        denied = [d for d in state.get("denied", []) if d not in had]
+        return Command(goto=next_node, update={"denied": denied})
+
+    def suggest(state: State) -> Command:
+        matches = suggest_recipes(
+            ports, state["customer_ref"], max_time_min=state.get("max_time_min")
+        )
+        if not matches:
+            return Command(goto=END, update={"reply": "I don't have a recipe that fits."})
+        cards = [views.recipe_card(m) for m in matches]
+        return Command(goto="pick_recipe", update={"recipes": cards})
+
+    def pick_recipe(state: State) -> Command:
+        answer = interrupt({"surface": "RecipeCardList", "recipes": state["recipes"]})
+        if (command := typed(answer)) is not None:
+            return command
+        chosen = answer.get("recipe_id") if isinstance(answer, dict) else None
+        if chosen not in {card["id"] for card in state["recipes"]}:
+            return Command(goto="pick_recipe")
+        update = {"recipe_id": chosen, "side_ids": [], "swapped": []}
+        return Command(goto="offer_sides", update=update)
+
+    def offer_sides(state: State) -> Command:
+        sides = safe_sides(ports, state["customer_ref"], state["recipe_id"])
+        if not sides:
+            return Command(goto="check_items")
+        rows = [{"id": r.id, "title": r.title, "time_min": r.time_min} for r in sides]
+        answer = interrupt({"surface": "SidesCarousel", "sides": rows})
+        if (command := typed(answer)) is not None:
+            return command
+        wanted = _strings(answer, "side_ids")
+        chosen = [row["id"] for row in rows if row["id"] in wanted]
+        return Command(goto="check_items", update={"side_ids": chosen})
+
+    def check_items(state: State) -> Command:
+        confirmed, denied = state.get("confirmed", []), state.get("denied", [])
+        pantry, gap = check_gap(
+            ports,
+            state["customer_ref"],
+            _dishes(state),
+            confirmed=confirmed,
+            denied=denied,
+            swapped=state.get("swapped", []),
+        )
+        unsure = [line for line in gap.lines if line.status is GapStatus.CHECK]
+        ontology = ports.catalog.ontology()
+        swaps = pantry_substitutes(
+            gap, pantry, safe_substitutions(ports, state["customer_ref"]), ontology
+        )
+        if not unsure and not swaps:
+            return Command(goto="plan")
+        rows = [views.check_row(line, ontology) for line in unsure]
+        offers = [views.swap_row(k, v, ontology) for k, v in swaps.items()]
+        answer = interrupt({"surface": "ItemCheck", "items": rows, "swaps": offers})
+        if (command := typed(answer)) is not None:
+            return command
+        have = _strings(answer, "have")
+        use = _strings(answer, "use_swaps")
+        asked = {line.ingredient_id for line in unsure}
+        # Anything asked about and not ticked counts as "no".
+        return Command(
+            goto="plan",
+            update={
+                "swapped": [*state.get("swapped", []), *sorted(set(swaps) & use)],
+                "confirmed": [*confirmed, *sorted(asked & have)],
+                "denied": [*denied, *sorted(asked - have)],
+            },
+        )
+
+    def plan(state: State) -> Command:
+        shopping = plan_shopping(
+            ports,
+            state["customer_ref"],
+            _dishes(state),
+            GeoPoint(**state["location"]),
+            confirmed=state.get("confirmed", []),
+            denied=state.get("denied", []),
+            swapped=state.get("swapped", []),
+        )
+        title = ports.recipes.get(state["recipe_id"]).title
+        if not shopping.gap.to_buy:
+            return Command(goto=END, update={"reply": f"You have everything for {title}."})
+        stores = ports.stores.nearby(GeoPoint(**state["location"]), NEAREST_STORES)
+        store_names = {s.id: s.name for s in stores}
+        options = views.plan_options(shopping, ports.catalog.ontology(), store_names)
+        if not options:
+            reply = f"No nearby store sells what's missing for {title}."
+            return Command(goto=END, update={"reply": reply})
+        explanation = explain_options(deps.model, options, list(store_names.values()))
+        update = {"options": options, "explanation": explanation}
+        return Command(goto="choose_plan", update=update)
+
+    def choose_plan(state: State) -> Command:
+        answer = interrupt(
+            {
+                "surface": "PlanComparison",
+                "options": state["options"],
+                "explanation": state["explanation"],
+            }
+        )
+        if (command := typed(answer)) is not None:
+            return command
+        wanted = answer.get("option_id") if isinstance(answer, dict) else None
+        option = next((o for o in state["options"] if o["id"] == wanted), None)
+        if option is None:
+            return Command(goto="choose_plan")
+        if option["fulfillment"] == "in_store":
+            reply = views.trip_summary(option)
+            return Command(goto=END, update={"reply": reply, "option_id": wanted})
+        return Command(goto="draft_order", update={"option_id": wanted})
+
+    def fresh_draft(state: State, slot: Slot) -> dict:
+        option = next(o for o in state["options"] if o["id"] == state["option_id"])
+        return views.order_draft(state["customer_ref"], option, slot).model_dump(mode="json")
+
+    def draft_order(state: State) -> Command:
+        option = next(o for o in state["options"] if o["id"] == state["option_id"])
+        slots = deps.orders.slots(option["fulfillment"], option["stores"][0])
+        if not slots:
+            return Command(goto=END, update={"reply": "No order slots are open right now."})
+        update = {
+            "slots": [s.model_dump(mode="json") for s in slots],
+            "draft": fresh_draft(state, slots[0]),
+            "notice": "",
+        }
+        return Command(goto="confirm_order", update=update)
+
+    def changes_since_review(draft: OrderDraft) -> str:
+        """Why the cart the user saw is no longer right; empty if it still is."""
+        slots = deps.orders.slots(draft.fulfillment, draft.store_id)
+        slot = next((s for s in slots if s.id == draft.slot_id), None)
+        if slot is None:
+            return "That time slot is no longer open."
+        prices = ports.prices.prices(
+            [draft.store_id], [line.sku for line in draft.lines], Channel.ONLINE
+        )
+        if any((draft.store_id, line.sku) not in prices for line in draft.lines):
+            return "An item is no longer sold there."
+        if slot.fee != draft.fee or any(
+            prices[(draft.store_id, line.sku)] != line.unit_price for line in draft.lines
+        ):
+            return "Prices changed since you reviewed your cart."
+        return ""
+
+    def revised(state: State, draft: OrderDraft, why: str) -> Command:
+        """Show an up-to-date cart. It needs a new confirmation."""
+        slots = deps.orders.slots(draft.fulfillment, draft.store_id)
+        prices = ports.prices.prices(
+            [draft.store_id], [line.sku for line in draft.lines], Channel.ONLINE
+        )
+        if not slots or any((draft.store_id, x.sku) not in prices for x in draft.lines):
+            # Can't repair this cart: plan again with today's data.
+            return Command(goto="plan")
+        slot = next((s for s in slots if s.id == draft.slot_id), slots[0])
+        lines = tuple(
+            x.model_copy(update={"unit_price": prices[(draft.store_id, x.sku)]})
+            for x in draft.lines
+        )
+        new = OrderDraft(
+            customer_ref=draft.customer_ref,
+            fulfillment=draft.fulfillment,
+            store_id=draft.store_id,
+            lines=lines,
+            slot_id=slot.id,
+            slot_label=slot.label,
+            fee=slot.fee,
+        )
+        update = {
+            "draft": new.model_dump(mode="json"),
+            "slots": [s.model_dump(mode="json") for s in slots],
+            "notice": why,
+        }
+        return Command(goto="confirm_order", update=update)
+
+    def confirm_order(state: State) -> Command:
+        draft = OrderDraft.model_validate(state["draft"])
+        answer = interrupt(
+            {
+                "surface": "CartReview",
+                "draft": state["draft"],
+                "total": str(draft.total),
+                "slots": state["slots"],
+                "notice": state.get("notice", ""),
+                "confirmation_token": deps.confirmations.token_for(draft),
+            }
+        )
+        if (command := typed(answer)) is not None:
+            return command  # "yes, order it" in chat is not a confirmation
+        if not isinstance(answer, dict):
+            return Command(goto="confirm_order")
+        if "slot_id" in answer:  # a different slot means a different cart
+            slot = next((s for s in state["slots"] if s["id"] == answer["slot_id"]), None)
+            if slot is None:
+                return Command(goto="confirm_order")
+            update = {"draft": fresh_draft(state, Slot.model_validate(slot)), "notice": ""}
+            return Command(goto="confirm_order", update=update)
+        if not answer.get("confirm"):
+            return Command(goto="choose_plan")
+        try:
+            deps.confirmations.redeem(draft, answer.get("token", ""))
+        except ConfirmationError as error:
+            return Command(goto=END, update={"reply": f"Order not placed: {error}."})
+        if why := changes_since_review(draft):
+            return revised(state, draft, why)
+        order_id = deps.orders.place(draft, idempotency_key=draft.draft_id)
+        reply = f"Order {order_id} placed: ${draft.total}, {draft.slot_label.lower()}."
+        return Command(goto=END, update={"reply": reply})
+
+    graph = StateGraph(State)
+    graph.add_edge(START, "understand")
+    for node, goes_to in (
+        (understand, ("confirm_pantry", "suggest", END)),
+        (confirm_pantry, ("understand", "confirm_pantry", "suggest", "check_items")),
+        (suggest, ("pick_recipe", END)),
+        (pick_recipe, ("understand", "pick_recipe", "offer_sides")),
+        (offer_sides, ("understand", "check_items")),
+        (check_items, ("understand", "plan")),
+        (plan, ("choose_plan", END)),
+        (choose_plan, ("understand", "choose_plan", "draft_order", END)),
+        (draft_order, ("confirm_order",)),
+        (confirm_order, ("understand", "confirm_order", "choose_plan", "plan", END)),
+    ):
+        graph.add_node(node.__name__, node, destinations=goes_to)
+    return graph.compile(checkpointer=checkpointer)
+
+
+def _dishes(state: State) -> list[str]:
+    return [state["recipe_id"], *state.get("side_ids", [])]
+
+
+def _strings(answer: Any, key: str) -> set[str]:
+    """A list of ids from a button press, tolerating anything malformed."""
+    value = answer.get(key) if isinstance(answer, dict) else None
+    return {v for v in value if isinstance(v, str)} if isinstance(value, list) else set()
+
+
+def _unit(text: str) -> Unit | None:
+    try:
+        return Unit.parse(text)
+    except UnknownUnitError:
+        return None
+
+
+def _pantry_item(row: dict) -> PantryItem:
+    amount, unit = row.get("amount"), row.get("unit")
+    quantity = Quantity(amount=amount, unit=unit) if amount is not None and unit else None
+    return PantryItem(
+        ingredient_id=row["ingredient_id"], quantity=quantity, source=PantrySource.CHAT
+    )

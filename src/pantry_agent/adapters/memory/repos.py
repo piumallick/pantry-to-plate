@@ -1,0 +1,163 @@
+"""In-memory implementations of every port, for tests, demos and local development."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Collection, Sequence
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from pantry_agent.adapters.memory import sample_metro as data
+from pantry_agent.core.domain.optimizer import HOME, Fulfillment, OnlineOption
+from pantry_agent.core.domain.pantry import PantryItem
+from pantry_agent.core.ports import (
+    AvailabilityEstimate,
+    Channel,
+    GeoPoint,
+    Ports,
+    Store,
+    TravelMode,
+    UserProfile,
+)
+
+# Rough speeds in km/h. Real routing comes from the Azure Maps adapter.
+_SPEED = {TravelMode.DRIVE: 30, TravelMode.TRANSIT: 18, TravelMode.WALK: 5}
+_DETOUR_FACTOR = 1.3  # streets are longer than straight lines
+
+
+def _km(a: GeoPoint, b: GeoPoint) -> float:
+    lat1, lat2 = math.radians(a.lat), math.radians(b.lat)
+    dlat, dlon = lat2 - lat1, math.radians(b.lon - a.lon)
+    h = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    return 2 * 6371 * math.asin(math.sqrt(h))
+
+
+class MemoryCatalog:
+    def ontology(self):
+        return {i.id: i for i in data.INGREDIENTS}
+
+    def products(self):
+        return data.PRODUCTS
+
+    def substitutions(self):
+        return data.SUBSTITUTIONS
+
+
+class MemoryRecipes:
+    def all(self):
+        return data.RECIPES
+
+    def get(self, recipe_id):
+        return next(r for r in data.RECIPES if r.id == recipe_id)
+
+    def sides(self, recipe_id):
+        return [self.get(side) for side in data.PAIRINGS.get(recipe_id, ())]
+
+
+class MemoryStores:
+    def nearby(self, origin: GeoPoint, limit: int) -> Sequence[Store]:
+        return sorted(data.STORES, key=lambda s: _km(origin, s.location))[:limit]
+
+
+def _carried(store_ids: Collection[str], skus: Collection[str]):
+    for store_id in store_ids:
+        for sku in skus:
+            if sku not in data.NOT_CARRIED[store_id]:
+                yield store_id, sku
+
+
+class MemoryPrices:
+    def prices(self, store_ids, skus, channel: Channel):
+        # Both channels are priced alike here (open question D10).
+        return {
+            (store, sku): (data.BASE_PRICES[sku] * Decimal(data.PRICE_FACTOR[store])).quantize(
+                Decimal("0.01")
+            )
+            for store, sku in _carried(store_ids, skus)
+        }
+
+
+class MemoryAvailability:
+    def availability(self, store_ids, skus, channel: Channel):
+        # Both channels alike here too (open question D11).
+        as_of = datetime.now(UTC)
+        return [
+            AvailabilityEstimate(
+                store,
+                sku,
+                data.AVAILABILITY.get((store, sku), data.DEFAULT_AVAILABILITY),
+                as_of,
+                "snapshot",
+            )
+            for store, sku in _carried(store_ids, skus)
+        ]
+
+
+class StraightLineTravel:
+    def minutes(self, origin: GeoPoint, stores: Sequence[Store], mode: TravelMode):
+        points = {HOME: origin} | {s.id: s.location for s in stores}
+        return {
+            (a, b): _km(points[a], points[b]) * _DETOUR_FACTOR / _SPEED[mode] * 60
+            for a in points
+            for b in points
+            if a != b
+        }
+
+
+class MemoryOrderOptions:
+    def options(self, stores: Sequence[Store]) -> Sequence[OnlineOption]:
+        found = []
+        pickup = next((s for s in stores if s.pickup), None)  # nearest first
+        if pickup:
+            found.append(
+                OnlineOption(
+                    fulfillment=Fulfillment.PICKUP,
+                    store_id=pickup.id,
+                    fee=Decimal("0"),
+                    wait_hours=1,
+                )
+            )
+        delivery = next((s for s in stores if s.delivery), None)
+        if delivery:
+            found.append(
+                OnlineOption(
+                    fulfillment=Fulfillment.DELIVERY,
+                    store_id=delivery.id,
+                    fee=Decimal("5.99"),
+                    wait_hours=3,
+                )
+            )
+        return found
+
+
+class MemoryPantry:
+    def __init__(self) -> None:
+        self._items: dict[str, list[PantryItem]] = {}
+
+    def get(self, customer_ref):
+        return list(self._items.get(customer_ref, []))
+
+    def save(self, customer_ref, items):
+        self._items[customer_ref] = list(items)
+
+
+class MemoryProfiles:
+    def __init__(self) -> None:
+        self.profiles: dict[str, UserProfile] = {}
+
+    def get(self, customer_ref):
+        return self.profiles.get(customer_ref, UserProfile())
+
+
+def sample_ports() -> Ports:
+    return Ports(
+        catalog=MemoryCatalog(),
+        recipes=MemoryRecipes(),
+        stores=MemoryStores(),
+        prices=MemoryPrices(),
+        availability=MemoryAvailability(),
+        travel=StraightLineTravel(),
+        orders=MemoryOrderOptions(),
+        pantry=MemoryPantry(),
+        profiles=MemoryProfiles(),
+    )

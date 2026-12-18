@@ -1,0 +1,43 @@
+"""The language model's jobs: read chat messages, and explain shopping options.
+
+Everything it returns is treated as untrusted: names are resolved against the
+ingredient list by code, explanations are checked, and nothing it says can place
+an order.
+"""
+
+from __future__ import annotations
+
+from typing import Literal, Protocol
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ParsedItem(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    amount: float | None = Field(default=None, gt=0)
+    unit: str = ""
+
+
+class ParsedMessage(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    intent: Literal["pantry", "recipes", "other"]
+    items: tuple[ParsedItem, ...] = ()
+    max_time_min: int | None = None
+
+
+class ModelError(RuntimeError):
+    """The model couldn't be reached or gave something unusable."""
+
+
+class ChatClient(Protocol):
+    def complete(self, tier: str, system: str, user: str) -> str:
+        """tier: "fast" or "reasoning"."""
+        ...
+
+
+class ModelClient(Protocol):
+    def parse_message(self, text: str, known_names: list[str]) -> ParsedMessage: ...
+    def explain(self, facts: dict) -> str: ...

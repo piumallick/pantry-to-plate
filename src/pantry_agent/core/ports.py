@@ -1,0 +1,140 @@
+"""Ports: what the core needs from the outside world.
+
+Each is a Protocol, so any object with matching methods fits; adapters don't
+have to inherit from anything. Swapping the sample data for Lakebase or Azure
+Maps means writing a new adapter, with no change to the core.
+
+Order placement, the model client and event logging get their ports when the
+agent graph needs them.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from enum import StrEnum
+from typing import Protocol
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from pantry_agent.core.domain.ingredients import Allergen
+from pantry_agent.core.domain.ontology import Ontology
+from pantry_agent.core.domain.optimizer import OnlineOption, TravelMinutes, TripPreferences
+from pantry_agent.core.domain.pantry import PantryItem
+from pantry_agent.core.domain.recipes import Recipe
+from pantry_agent.core.domain.sourcing import Product
+from pantry_agent.core.domain.substitutions import Substitution
+
+
+class Channel(StrEnum):
+    IN_STORE = "in_store"
+    ONLINE = "online"
+
+
+class TravelMode(StrEnum):
+    DRIVE = "drive"
+    WALK = "walk"
+    TRANSIT = "transit"
+
+
+class GeoPoint(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
+
+class Store(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    name: str
+    location: GeoPoint
+    pickup: bool = False
+    delivery: bool = False
+
+
+class UserProfile(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    avoid: frozenset[Allergen] = frozenset()
+    household_size: int | None = Field(default=None, gt=0)
+    out_of: frozenset[str] = frozenset()  # staples they've run out of
+    allow_substitutes: bool = True
+    travel_mode: TravelMode = TravelMode.DRIVE
+    trip: TripPreferences = TripPreferences()
+
+
+@dataclass(frozen=True)
+class AvailabilityEstimate:
+    store_id: str
+    sku: str
+    p_available: float
+    as_of: datetime
+    basis: str  # "realtime" | "snapshot" | "assortment" | "model"
+
+
+class CatalogRepo(Protocol):
+    def ontology(self) -> Ontology: ...
+    def products(self) -> Sequence[Product]: ...
+    def substitutions(self) -> Sequence[Substitution]: ...
+
+
+class RecipeRepo(Protocol):
+    def all(self) -> Sequence[Recipe]: ...
+    def get(self, recipe_id: str) -> Recipe: ...
+    def sides(self, recipe_id: str) -> Sequence[Recipe]: ...
+
+
+class StoreRepo(Protocol):
+    def nearby(self, origin: GeoPoint, limit: int) -> Sequence[Store]: ...
+
+
+class PriceProvider(Protocol):
+    def prices(
+        self, store_ids: Collection[str], skus: Collection[str], channel: Channel
+    ) -> Mapping[tuple[str, str], Decimal]:
+        """{(store_id, sku): price} for products the store carries."""
+        ...
+
+
+class AvailabilityProvider(Protocol):
+    def availability(
+        self, store_ids: Collection[str], skus: Collection[str], channel: Channel
+    ) -> Sequence[AvailabilityEstimate]: ...
+
+
+class TravelTimeProvider(Protocol):
+    def minutes(self, origin: GeoPoint, stores: Sequence[Store], mode: TravelMode) -> TravelMinutes:
+        """Minutes between every pair of "home" and the store ids."""
+        ...
+
+
+class OrderOptionsProvider(Protocol):
+    def options(self, stores: Sequence[Store]) -> Sequence[OnlineOption]: ...
+
+
+class PantryRepo(Protocol):
+    def get(self, customer_ref: str) -> Sequence[PantryItem]: ...
+    def save(self, customer_ref: str, items: Sequence[PantryItem]) -> None: ...
+
+
+class ProfileRepo(Protocol):
+    def get(self, customer_ref: str) -> UserProfile: ...
+
+
+@dataclass(frozen=True)
+class Ports:
+    """Everything the core is handed at start-up."""
+
+    catalog: CatalogRepo
+    recipes: RecipeRepo
+    stores: StoreRepo
+    prices: PriceProvider
+    availability: AvailabilityProvider
+    travel: TravelTimeProvider
+    orders: OrderOptionsProvider
+    pantry: PantryRepo
+    profiles: ProfileRepo

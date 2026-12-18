@@ -1,0 +1,254 @@
+# Build log
+
+One entry per reviewed step: what was built, why, and what was deliberately left out.
+Design reference: [backend-middleware-design.md](backend-middleware-design.md).
+
+## Build order (bottom-up)
+
+1. **Scaffold + quantities & ingredients** ← this step
+2. Pantry & recipe models, gap analysis (what's missing, in what amount)
+3. Shopping needs → SKU candidates, pack-size choice
+4. Trip/order optimizer (cost function, enumeration, Pareto labels)
+5. Ports (interfaces) + in-memory fake adapters with a sample metro
+6. LangGraph agent graph with interrupts (on fakes)
+7. A2UI composer + component catalog
+8. Model gateway client (OpenAI-compatible, logical tiers)
+9. Databricks adapters (Lakebase, Vector Search, Model Serving host)
+10. Azure adapters (Maps, Event Hubs) and the APIM edge contract
+
+Layers 1–4 are pure functions with no I/O, so they are fully unit-testable and stay
+the same whichever host or cloud runs them.
+
+---
+
+## Step 1: Scaffold, quantities, ingredients
+
+**Built**
+- `pyproject.toml`: Python ≥3.12, pydantic v2, pytest, ruff. A `src/` layout means tests
+  import the *installed* package, not whatever happens to sit in the working directory.
+- `core/domain/quantities.py`: `Dimension`, `Unit`, `Quantity`, `convert()`, free-text unit parsing.
+- `core/domain/ingredients.py`: `Ingredient` (canonical concept) and `Allergen`.
+- 21 unit tests.
+
+**Decisions**
+| Decision | Why |
+|---|---|
+| Three dimensions (mass, volume, count) with base units g / ml / each | Same-dimension conversion becomes one multiplication. |
+| Cross-dimension conversion always goes **through grams** | One hub instead of an N×N table. Volume↔count works in two hops. |
+| Ingredient facts (density, piece weight) are *passed in* to `convert()` | `quantities` never needs to know about specific ingredients, so it has no dependencies. |
+| Missing facts raise `IncompatibleUnitsError` instead of guessing | A silent guess here would produce a wrong shopping list. Callers decide the fallback (e.g., ask the user, or treat the item as "need one pack"). |
+| pydantic models, `frozen=True` | Validation at the boundary (LLM output, feeds), JSON for tool I/O and LangGraph state, and immutability makes shared state safe. |
+| Floats, not Decimal, for quantities | Cooking amounts are approximate. Money will use Decimal in the pricing step. |
+| Ingredient ids namespaced `ing:...` | Prevents mixing ingredient ids with SKU ids or recipe ids in logs and state. |
+| US customary cooking volumes | Pilot is a US metro. Metric units work; other countries' cup sizes are a placeholder (step 1b). |
+
+**Not yet**
+- Approximate pantry amounts ("about half a bag", "some"): pantry model, step 2.
+- Ingredient-specific units ("clove" of garlic, "can" of tomatoes): handled at the SKU and
+  recipe layer, as an ingredient-specific `EACH` with a piece weight.
+
+---
+
+## Step 1b: Measurement-system placeholder (review feedback)
+
+- `MeasurementSystem` (US, UK, METRIC, AUSTRALIAN) and a `system` field on `Quantity`,
+  defaulting to US. Only US cup/tbsp/tsp/fl oz sizes are filled in.
+- Asking for an unfilled system raises `UnsupportedMeasurementSystemError` rather than
+  quietly using US sizes. To add one, add its sizes to `_SYSTEM_FACTORS`.
+- g, kg, oz, lb, ml and l are the same in every system.
+
+## Step 2: Pantry, recipes, gap analysis
+
+**Built:** `pantry.py`, `recipes.py`, `gap.py` (`analyze_gap`, `GapReport.coverage`).
+
+| Rule | Why |
+|---|---|
+| Result per ingredient: HAVE, CHECK, PARTIAL, MISSING, STAPLE | CHECK lets the app ask instead of guessing. |
+| CHECK when the amount is unknown, units can't convert, confidence < 0.7, or the pantry only has the generic kind | Each would otherwise cause a wrong "you have it" or an unnecessary trip. |
+| A specific item satisfies a generic need (yellow onion → onion), not the reverse | The reverse is uncertain, so it is CHECK. |
+| Specific needs consume stock first; several recipes share one stock | The same onion is never counted twice. |
+| Repeated recipe lines are merged before comparing | Butter "for the pan" plus "for the sauce" is one need. |
+| Staples are assumed unless listed in `out_of` | Salt should never cause a shopping trip. |
+| Coverage: essential = 1, optional = 0.25, staples excluded, CHECK counts as on hand | Ranks recipes by how much real shopping they need. |
+
+**Thresholds to tune with real data:** 0.7 confidence, 0.25 optional weight.
+
+**Not yet:** expiry dates, ingredient substitutions (step 4, where they trade off against an
+extra stop), ranking several recipes (needs a recipe repository, step 5).
+
+## Step 3: Sourcing (products and pack sizes)
+
+**Built:** `sourcing.py` (`Product`, `Offer`, `source_needs`), `ontology.py` (hierarchy helpers
+moved out of `gap.py` so both can use them), `examples/step3_demo.py`.
+
+**Output:** for every item to buy, one chosen product per store, with pack count, cost and
+chance of being in stock. This grid is the optimizer's input.
+
+| Rule | Why |
+|---|---|
+| `Product` (what it is) is separate from `Offer` (price and stock at one store) | They change at different rates and come from different feeds. |
+| Default: least leftover, but not more than 3 packs when a bigger one exists | Avoids both waste and a basket of tiny packs. `BEST_UNIT_PRICE` is the alternative. |
+| Prefer products at least 60% likely in stock; else take the most likely | A perfect pack size is no use if the shelf is empty. |
+| Allergen products are removed before ranking | Hard safety filter, never a trade-off or a model decision. |
+| Unit mismatch: one pack, `amount_verified=False` | The UI can say "check the size" instead of guessing. |
+| Money is `Decimal` | Exact cents. |
+| CHECK lines are not sourced | The user confirms them first; a "no" turns them into MISSING. |
+
+**Not yet:** mixing pack sizes of one item, substitutions (step 4), real catalog adapter (step 5).
+
+## Step 4: Trip optimizer (in-store)
+
+**Built:** `optimizer.py` (`plan_trips`), `examples/step4_demo.py`.
+
+**Method:** try every ordered route of 0..3 stores and keep the lowest score (in minutes):
+
+    travel + 8 per extra stop + money above the cheapest price (at $20/h)
+    + miss penalty x chance of not getting the item   (essential 90, optional 10)
+
+| Rule | Why |
+|---|---|
+| Optional items: 10-minute penalty | Product decision: worth a short detour only. |
+| Price counts only as the premium over the cheapest offer | Otherwise skipping an item would look like "saving money". |
+| A later stop that also sells the item raises its chance of being found | Rewards a backup store; visit order matters. |
+| Labels compare only routes that get the most essentials | Else "fastest" is always staying home. |
+| "Cheapest" compares only routes getting at least the recommended items | Different baskets have incomparable prices (found by running the demo). |
+| Skipped optional items report the extra minutes to get them | Lets the user overrule the default. |
+| An item sold at a stop on the route is always bought | No separate "leave it out to save money" option. |
+
+**Tunable guesses:** 8, $20/h, 90, 10 (`TripPreferences`).
+
+**Not yet (step 4b):** substitutions, online delivery/pickup. Also: store opening hours,
+and limiting candidates to the nearest ~10 stores (adapter, step 5).
+
+## Step 4b: Substitutions and online ordering
+
+**Built:** `substitutions.py`, substitute-aware `source_needs`, `OnlineOption` and delivery/pickup
+in `plan_trips`, `examples/step4b_demo.py`.
+
+| Rule | Why |
+|---|---|
+| Substitutions are one-way, with a quality (0-1) and a ratio | 1 onion = 3 shallots; the reverse is not implied. |
+| Within a store, a likely exact item beats any substitute | Swaps only fill holes. |
+| A substitute costs (1 - quality) x 30 minutes | Lets it compete against an extra stop. |
+| Substitutes at home are suggested, never applied | The user decides; amounts are not checked. |
+| An order is a one-store route: fee + wait (5 min per hour), no travel if delivered | One scoring method for going and ordering. |
+| Order price includes the fee | Comparable totals. |
+| "Fastest" and "fewest stops" cover in-store trips only | Delivery has no travel but arrives hours later. |
+| Best pickup and best delivery are always shown | The user asked for online as an alternative. |
+
+**Assumptions to verify with the conglomerate:** online prices equal shelf prices, and the
+picker's chance of finding an item equals the shopper's.
+
+**Not yet:** placing the order (order draft, confirmation token: graph and adapter steps),
+substitute allergens beyond the product's own tags, several substitutes for one item in one plan.
+
+## Step 4c: Review fixes
+
+- "Cheapest" is shown only if it saves at least $2 (`TripPreferences.min_saving_to_show`).
+- Added D10 (online vs in-store price and stock) and D11 (picker vs shopper find rate) to the
+  design document's open questions. `plan_trips` accepts separately sourced `online_needs`.
+
+## Step 5: Ports, service, sample metro
+
+**Built:** `core/ports.py`, `core/service.py`, `core/domain/recommend.py`,
+`adapters/memory/` (made-up metro: 5 stores, 13 products, 4 recipes),
+`examples/step5_demo.py`.
+
+| Rule | Why |
+|---|---|
+| Ports are `Protocol`s; adapters inherit nothing | Real systems plug in without touching the core. |
+| A test fails if `core/` imports an adapter | Keeps the hosting escape hatch honest. |
+| Price and availability are separate ports, both taking a channel | Different feeds; online may differ from in-store. |
+| Stock estimates carry `as_of` and `basis` onto each offer | The UI can say how fresh a number is. |
+| Allergen check covers every recipe ingredient; unknown ingredient = unsafe | Fail closed. |
+| Planning a recipe re-checks allergens | The id may come from the model or a button, not from our list. |
+| Only the 10 nearest stores are considered | Keeps route search small. An item sold only farther away shows as unavailable. |
+
+**Simplifications:** straight-line travel times; synchronous calls (price, stock and travel
+lookups run one after another, and may need to be parallel for the latency target).
+
+**Not yet:** order placement, model client, event logging (steps 6-8).
+
+## Step 6: Agent graph (LangGraph)
+
+**Built:** `core/graph.py`, `core/views.py`, `core/model.py`, `core/orders.py`,
+`adapters/memory/scripted_model.py` and `orders.py`, `examples/step6_demo.py`.
+`service.check_gap` applies the user's answers to "do you have this?".
+
+| Rule | Why |
+|---|---|
+| The model only turns text into structured data | Everything else is code. |
+| Unknown ingredient names are shown back, never guessed | A wrong match gives a wrong shopping list. |
+| Pantry, unsure items, recipe, plan and order each pause for the user | The agent recommends; the user commits. |
+| Nothing with a side effect runs before an `interrupt()` | A resumed node runs again from the top. |
+| Button answers are checked against what was shown | Client input is not trusted. |
+| Typed text at any pause is re-read; with a recipe chosen, it is re-planned | Users change their minds. |
+| Orders need a token bound to the draft and customer, 10-minute lifetime, single use | Chat text or the model can't place an order. |
+| State is plain JSON | Any checkpoint store works; screens read it directly. |
+
+**Found while testing:** "garlic" was unrecognised because the ingredient was named
+"garlic clove". Synonym coverage in the real ontology matters.
+
+**Not yet:** suggested sides (needs pairing data), photo and loyalty pantry input, suggesting
+swaps you have at home on screen, delivery slots and payment reference, re-checking price at
+order time, coarsening location before it is checkpointed, keeping used tokens in a database.
+
+## Step 7: A2UI screens, plus review points from step 6
+
+**Built:** `core/ui/composers.py`, `core/ui/catalog.json` (6 components), `core/session.py`
+(text or button press in, text + A2UI out), `examples/step7_demo.py`.
+
+**A2UI 1.0 facts relied on** (a2ui.org specification, read 2026-12-18): messages carry
+`"version": "1.0"` and one of `createSurface`, `updateComponents`, `updateDataModel`,
+`deleteSurface`, `callRendererFunction`, `agentFunctionResponse`; component properties are flat;
+bindings are `{"@path": "/json/pointer"}`; a button declares `action.event {name, context}`;
+catalogs need `protocolVersion: "1.0"`; MIME type (A2A binding) `application/a2ui+json`.
+
+| Rule | Why |
+|---|---|
+| Fixed templates; the model writes no UI | Always valid, costs no tokens, can't be injected. |
+| Basic catalog for headings and buttons, ours for domain components | Less for the app team to build. |
+| A new surface per pause; presses on old surfaces are ignored | Old buttons stay visible in chat. |
+| A conversation is bound to one customer | A guessed thread id is not enough. |
+| Each screen accepts only its own button names | Client input is not trusted. |
+| Confirmation token sits in the button, not the data model | It isn't editable or shown. |
+| Every screen has a text fallback | Plain chat clients, transcripts, evaluation. |
+
+**Review points handled**
+- Prices, fee and slot are re-checked at order time; any change needs a new confirmation.
+- Time slots; swaps from home (offered, never assumed); suggested sides.
+- Found on the way: the allergen filter relied only on product tags. It now also checks the
+  ingredient, for products, swaps and sides.
+
+**Still open**
+- Photo and purchase-history pantry input: needs the vision model and loyalty data (step 8 on).
+- Payment method reference; stock (not only price) re-check at order time.
+- A live trip map and order-status screen; showing how fresh stock figures are.
+- Messages are structurally tested, **not validated against the official JSON schemas**, and no
+  real renderer has drawn them yet.
+
+## Step 8: Model gateway
+
+**Built:** `adapters/gateway/client.py` (OpenAI-compatible HTTP client), `core/llm_model.py`
+(prompts), `core/explain.py` (explanations and their check), `.env.example`,
+`examples/step8_live_check.py`. Tests use a fake gateway; **no real model has been called yet.**
+
+Databricks base URL: `https://<workspace-host>/ai-gateway/mlflow/v1`
+([Azure docs](https://learn.microsoft.com/en-us/azure/databricks/ai-gateway/query-model-services)).
+The docs recommend the newer Responses API; we use chat completions because LiteLLM and API
+Management accept it too.
+
+| Rule | Why |
+|---|---|
+| Code asks for a tier; config names the model | Swap models without code changes. |
+| Only the message and ingredient names are sent | No identity or location leaves our system. |
+| Replies are validated; one re-ask on bad JSON, one retry on passing errors | Models and networks fail sometimes. |
+| https only; errors never include the token | The token travels with every call. |
+| Differences are computed in code and given to the model | Models are unreliable at arithmetic. |
+| Explanation is rejected if it has a number or store not in the facts | A template is used instead. |
+
+**Limits of the check:** a real number used wrongly, numbers spelled as words, claims like
+"cheapest", and unknown store names get through. Evaluate on real output before launch.
+
+**Not yet:** vision (photo pantry), embeddings, prompt evaluation set, tracing, timing of the
+reasoning call against the 5-second target.

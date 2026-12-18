@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pantry-agent.example/a2ui/v1.0/catalog.json",
+  "catalogId": "https://pantry-agent.example/a2ui/v1.0/catalog.json",
+  "protocolVersion": "1.0",
+  "title": "Pantry agent components",
+  "components": {
+    "PantryConfirm": {
+      "type": "object",
+      "description": "Detected ingredients with editable amounts and a tick per row",
+      "properties": {
+        "component": {
+          "const": "PantryConfirm"
+        },
+        "items": {
+          "$ref": "common_types.json#/$defs/DynamicValue"
+        },
+        "unknown": {
+          "$ref": "common_types.json#/$defs/DynamicValue"
+        }
+      },
+      "required": [
+        "component",
+        "items",
+        "unknown"
+      ]
+    },
+    "RecipeCardList": {
+      "type": "object",
+      "description": "Recipe cards; writes the tapped recipe id to `selected`",
+      "properties": {
+        "component": {
+          "const": "RecipeCardList"
+        },
+        "recipes": {
+          "$ref": "common_types.json#/$defs/DynamicValue"
+        },
+        "selected": {
+          "$ref": "common_types.json#/$defs/DynamicValue"
+        }
+      },
+      "required": [
+        "component",
+        "recipes",
+        "selected"
+      ]
+    },
+    "SidesCarousel": {
+      "type": "object",
+      "description": "Suggested sides; writes ticked ids to `selected`",
+      "properties": {
+        "component": {
+          "const": "SidesCarousel"
+        },
+        "sides": {
+          "$ref": "common_types.json#/$defs/DynamicValue"
+        },
+        "selected": {
+          "$ref": "common_types.json#/$defs/DynamicValue"
+        }
+      },
+      "required": [
+        "component",
+        "sides",
+        "selected"
+      ]
+    },
+    "ItemCheck": {
+      "type": "object",
+      "description": "Do you have these? Ticks for items and for swaps from home",
+      "properties": {
+        "component": {
+          "const": "ItemCheck"
+        },
+        "items": {
+          "$ref": "common_types.json#/$defs/DynamicValue"
+        },
+        "swaps": {
+          "$ref": "common_types.json#/$defs/DynamicValue"
+        }
+      },
+      "required": [
+        "component",
+        "items",
+        "swaps"
+      ]
+    },
+    "PlanComparison": {
+      "type": "object",
+      "description": "Shopping options side by side; writes the chosen id to `selected`",
+      "properties": {
+        "component": {
+          "const": "PlanComparison"
+        },
+        "options": {
+          "$ref": "common_types.json#/$defs/DynamicValue"
+        },
+        "selected": {
+          "$ref": "common_types.json#/$defs/DynamicValue"
+        }
+      },
+      "required": [
+        "component",
+        "options",
+        "selected"
+      ]
+    },
+    "CartReview": {
+      "type": "object",
+      "description": "Order lines, total, time slot picker writing to `selectedSlot`",
+      "properties": {
+        "component": {
+          "const": "CartReview"
+        },
+        "lines": {
+          "$ref": "common_types.json#/$defs/DynamicValue"
+        },
+        "total": {
+          "$ref": "common_types.json#/$defs/DynamicValue"
+        },
+        "slots": {
+          "$ref": "common_types.json#/$defs/DynamicValue"
+        },
+        "selectedSlot": {
+          "$ref": "common_types.json#/$defs/DynamicValue"
+        },
+        "notice": {
+          "$ref": "common_types.json#/$defs/DynamicValue"
+        }
+      },
+      "required": [
+        "component",
+        "lines",
+        "total",
+        "slots",
+        "selectedSlot",
+        "notice"
+      ]
+    }
+  },
+  "$defs": {
+    "anyComponent": {
+      "oneOf": [
+        {
+          "$ref": "#/components/PantryConfirm"
+        },
+        {
+          "$ref": "#/components/RecipeCardList"
+        },
+        {
+          "$ref": "#/components/SidesCarousel"
+        },
+        {
+          "$ref": "#/components/ItemCheck"
+        },
+        {
+          "$ref": "#/components/PlanComparison"
+        },
+        {
+          "$ref": "#/components/CartReview"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "component"
+      }
+    },
+    "anyFunction": {
+      "not": {}
+    }
+  }
+}

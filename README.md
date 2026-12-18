@@ -1,0 +1,31 @@
+# Pantry-to-Plate
+
+A chat assistant that suggests recipes from what you already have, finds the missing
+ingredients at nearby stores (or online), and shows it all as A2UI screens.
+
+**Status:** back end and middleware prototype. Stores, prices, stock and orders are made-up
+sample data; no real model or Databricks workspace has been connected yet. No front end.
+
+## Run it
+
+Needs Python 3.12 or newer.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+.venv/bin/pytest
+.venv/bin/python examples/step6_demo.py
+```
+
+## Where to look
+
+| Path | What |
+|---|---|
+| `docs/backend-middleware-design.md` | Architecture and open questions |
+| `docs/build-log.md` | Each build step: what, why, what's left |
+| `src/pantry_agent/core/domain/` | Pure logic: quantities, gap analysis, sourcing, trip optimizer |
+| `src/pantry_agent/core/graph.py` | The conversation (LangGraph) |
+| `src/pantry_agent/core/ui/` | A2UI screens and component catalog |
+| `src/pantry_agent/adapters/` | Sample metro (in memory) and model gateway client |
+
+To use a real model, copy `.env.example` to `.env` and run `examples/step8_live_check.py`.
