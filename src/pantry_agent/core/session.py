@@ -17,6 +17,7 @@ from pantry_agent.core.images import strip_jpeg_metadata
 from pantry_agent.core.model import ModelClient, ModelError
 from pantry_agent.core.ports import ConversationIndex, GeoPoint, Ports, TurnLock
 from pantry_agent.core.ui.composers import ALL_CATALOGS, fallback_text, transition
+from pantry_agent.core.ui.maps import MapDrawer, schematic
 
 log = logging.getLogger(__name__)
 
@@ -192,6 +193,7 @@ class AgentSession:
         lock: TurnLock | None = None,
         conversations: ConversationIndex | None = None,
         ports: Ports | None = None,
+        maps: MapDrawer = schematic,
     ) -> None:
         """model and known_names are only needed for photos."""
         self._graph = graph
@@ -200,6 +202,7 @@ class AgentSession:
         self._lock = lock or LocalTurnLock()
         self._conversations = conversations or LocalConversations()
         self._ports = ports
+        self._maps = maps
 
     def send_text(
         self,
@@ -378,7 +381,7 @@ class AgentSession:
         state = self._graph.get_state(config)
         pending = state.interrupts[0] if state.interrupts else None
         old, new = (p and (p.value, _surface_id(p)) for p in (before, pending))
-        for message in transition(old, new, catalogs):
+        for message in transition(old, new, catalogs, self._maps):
             yield {"type": "a2ui", "message": message}
         text = fallback_text(pending.value) if pending else state.values.get("reply", "")
         yield {"type": "text", "text": text}

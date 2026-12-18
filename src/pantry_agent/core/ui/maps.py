@@ -6,7 +6,8 @@ is, and any renderer that can show an Image can show it.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from math import asin, cos, radians, sin, sqrt
 from urllib.parse import quote
 from xml.sax.saxutils import escape
@@ -143,3 +144,21 @@ def map_url(
         f"{''.join(parts)}</svg>"
     )
     return "data:image/svg+xml;charset=utf-8," + quote(svg)
+
+
+@dataclass(frozen=True)
+class MapPicture:
+    url: str
+    note: str  # shown under the map
+
+
+# (home, stores, route, delivery) -> picture. See map_url for the arguments.
+MapDrawer = Callable[[dict, Sequence[dict], Sequence[str], bool], MapPicture]
+_NOTE = "Not a street map: positions are to scale, lines and distances are straight."
+
+
+def schematic(
+    home: dict, stores: Sequence[dict], route: Sequence[str], delivery: bool = False
+) -> MapPicture:
+    """The drawer used when there is no map service."""
+    return MapPicture(map_url(home, stores, route, delivery), _NOTE)

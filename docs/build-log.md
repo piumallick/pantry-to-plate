@@ -573,3 +573,15 @@ service learns where the shopper is.
 **For your review.** No streets; distances are straight-line (travel times still come from the
 routing adapter). The sample stores are only around Chicago, so a location more than 30 miles
 away is declined.
+
+## Step 29: Azure Maps street map
+
+**What.** `adapters/azure/static_map.py` fetches static map images with numbered pins and the
+route line. The same `PANTRY_MAPS_KEY` also switches on real travel times.
+
+**Why this way.** The server embeds the picture, so the key never reaches a browser and any
+renderer can show it. A failure falls back to the plain drawing.
+
+**For your review.** Screens carry the pictures inline, so they are much larger. The line is
+straight, not the driving route (that needs the Route Directions API). Not yet tried with a
+real key: run `examples/maps_live_check.py`.

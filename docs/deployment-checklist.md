@@ -61,6 +61,10 @@ set -a && source .env && set +a && .venv/bin/python -m pantry_agent.adapters.dat
 ## 3. Travel times (Azure Maps)
 
 - [ ] Create an Azure Maps account; copy a subscription key into `.env` as `PANTRY_MAPS_KEY`
+- [ ] Run `.venv/bin/python examples/maps_live_check.py`, then open `azure-map.jpg`: check the
+      pins, labels and route line
+- [ ] Check the Azure Maps terms for attribution and for caching map images (the server keeps
+      them in memory for up to an hour), and that sending positions to Maps is approved
 
 **Check:** done in part 5, from the app's logs.
 
@@ -174,7 +178,7 @@ failed" warning. The package calls, the table property and the permissions are u
 - Conversations are deleted after 30 days (`PANTRY_RETENTION_DAYS`); agree the period with privacy
 - Secrets have no rotation plan
 - The web app is a prototype: it isn't hosted anywhere or embedded in the retailer's app
-- The store map has no streets and uses straight-line distances; for a street map use
-  Azure Maps or the retailer's map component
+- The store map draws straight lines, not driving routes. Without `PANTRY_MAPS_KEY` it has no
+  streets either. The Azure Maps images haven't been tried with a real key
 - Recipe photos are stand-ins from Wikimedia Commons; use the retailer's own
 - Kroger-like colours: get brand approval before presenting it as Kroger

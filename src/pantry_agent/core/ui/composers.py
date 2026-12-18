@@ -18,7 +18,7 @@ from collections.abc import Callable, Collection
 from decimal import Decimal
 from pathlib import Path
 
-from pantry_agent.core.ui.maps import map_url, miles, nearest_first
+from pantry_agent.core.ui.maps import MapDrawer, miles, nearest_first, schematic
 
 VERSION = "1.0"
 CATALOG_PATH = Path(__file__).with_name("catalog.json")
@@ -315,7 +315,7 @@ def _plan(option: dict) -> dict:
     }
 
 
-def _plans(screen: dict, custom: bool):
+def _plans(screen: dict, custom: bool, maps: MapDrawer = schematic):
     home, stores = screen.get("home"), screen.get("stores") or []
     options = [_plan(o) for o in screen["options"]]
     data = {"options": options, "explanation": screen.get("explanation", "")}
@@ -325,8 +325,9 @@ def _plans(screen: dict, custom: bool):
         delivery = best["fulfillment"] == "delivery"
         for row, option in zip(options, screen["options"], strict=True):
             sends = option["fulfillment"] == "delivery"
-            row["map_url"] = map_url(home, stores, option["stores"], sends)
-        data["map_url"] = map_url(home, stores, best["stores"], delivery)
+            row["map_url"] = maps(home, stores, option["stores"], sends).url
+        picture = maps(home, stores, best["stores"], delivery)
+        data["map_url"], data["map_note"] = picture.url, picture.note
         data["map_title"] = "Map of your location and nearby stores"
         data["nearby"] = [
             {
@@ -347,11 +348,7 @@ def _plans(screen: dict, custom: bool):
             ),
             _c("nearby", "List", children=_each("nearbyStore", "/nearby")),
             _text("nearbyStore", _bind("text"), variant="caption"),
-            _text(
-                "mapNote",
-                "Not a street map: positions are to scale, lines and distances are straight.",
-                variant="caption",
-            ),
+            _text("mapNote", _bind("/map_note"), variant="caption"),
         ]
         card_map = [
             _c("planMap", "Modal", trigger="mapLabel", content="routeMap"),
@@ -478,10 +475,17 @@ _SCREENS: dict[str, Callable] = {
 }
 
 
-def compose(screen: dict, surface_id: str, catalogs: Collection[str] = ALL_CATALOGS) -> dict:
+def compose(
+    screen: dict,
+    surface_id: str,
+    catalogs: Collection[str] = ALL_CATALOGS,
+    maps: MapDrawer = schematic,
+) -> dict:
     """The createSurface message for a screen, using only catalogs the renderer has."""
     custom = CATALOG_ID in catalogs
-    title, body, shown, buttons, data = _SCREENS[screen["surface"]](screen, custom)
+    build = _SCREENS[screen["surface"]]
+    drawn = {"maps": maps} if build is _plans else {}
+    title, body, shown, buttons, data = build(screen, custom, **drawn)
     note = [_text("why", _bind("/explanation"))] if data.get("explanation") else []
     root = _c(
         "root",
@@ -527,6 +531,7 @@ def transition(
     old: tuple[dict, str] | None,
     new: tuple[dict, str] | None,
     catalogs: Collection[str] = ALL_CATALOGS,
+    maps: MapDrawer = schematic,
 ) -> list[dict]:
     """Messages that take the renderer from one screen to the next.
 
@@ -535,13 +540,14 @@ def transition(
     """
     if old and new and old[1] == new[1]:
         return _changes(
-            compose(*old, catalogs)["createSurface"], compose(*new, catalogs)["createSurface"]
+            compose(*old, catalogs, maps)["createSurface"],
+            compose(*new, catalogs, maps)["createSurface"],
         )
     messages = []
     if old:
         messages.append({"version": VERSION, "deleteSurface": {"surfaceId": old[1]}})
     if new:
-        messages.append(compose(*new, catalogs))
+        messages.append(compose(*new, catalogs, maps))
     return messages
 
 

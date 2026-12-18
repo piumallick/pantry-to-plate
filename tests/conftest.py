@@ -12,8 +12,8 @@ def a2ui_messages(monkeypatch):
     surfaces: dict = {}
     transition = session.transition
 
-    def checked(old, new, catalogs):
-        messages = transition(old, new, catalogs)
+    def checked(old, new, catalogs, maps):
+        messages = transition(old, new, catalogs, maps)
         # A test may start several sessions; each has its own renderer.
         if old and old[1] not in surfaces:
             raise AssertionError(f"update or delete for a surface never created: {old[1]}")

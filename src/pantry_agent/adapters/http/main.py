@@ -9,7 +9,8 @@ on stand-ins.
     PANTRY_EDGE_KEY            shared with API Management
     PANTRY_CONFIRM_SECRET      signs order confirmations; same on every instance
     PANTRY_DB_CONNINFO         e.g. "host=... dbname=... user=... sslmode=require"
-    PANTRY_MAPS_KEY            Azure Maps subscription key
+    PANTRY_MAPS_KEY            Azure Maps subscription key: travel times and map images.
+                               In local development it is also read from ./.env
     PANTRY_LAKEBASE_ENDPOINT   projects/<id>/branches/<id>/endpoints/<id>
     PANTRY_GATEWAY_URL, _TOKEN, PANTRY_MODEL_FAST, PANTRY_MODEL_REASONING
     PANTRY_MODEL_VISION        optional: model for photos (default: the reasoning model)
@@ -28,6 +29,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from pantry_agent.adapters.azure.maps import AzureMapsTravel
+from pantry_agent.adapters.azure.static_map import AzureStaticMap
 from pantry_agent.adapters.http.app import create_app
 from pantry_agent.adapters.memory.orders import MemoryOrderGateway
 from pantry_agent.adapters.memory.repos import MemoryRecipes, sample_ports
@@ -37,6 +39,7 @@ from pantry_agent.core.graph import Deps, build_graph
 from pantry_agent.core.orders import Confirmations
 from pantry_agent.core.review import ReviewedRecipes
 from pantry_agent.core.session import AgentSession
+from pantry_agent.core.ui.maps import schematic
 
 
 def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
@@ -55,6 +58,9 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
     if env.get("PANTRY_MAPS_KEY") or not dev:
         maps = AzureMapsTravel(required("PANTRY_MAPS_KEY", ""), fallback=ports.travel)
         ports = replace(ports, travel=maps)
+    draw_map = schematic
+    if env.get("PANTRY_MAPS_KEY"):
+        draw_map = AzureStaticMap(env["PANTRY_MAPS_KEY"])
 
     if env.get("PANTRY_SEARCH_INDEX"):
         from pantry_agent.adapters.databricks.recipe_search import AISearchRecipes
@@ -101,8 +107,21 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
 
     deps = Deps(ports, model, MemoryOrderGateway(), Confirmations(secret, used_tokens))
     known = [i.name for i in ports.catalog.ontology().values()]
-    session = AgentSession(build_graph(deps, saver), model, known, lock, conversations, ports)
+    session = AgentSession(
+        build_graph(deps, saver), model, known, lock, conversations, ports, draw_map
+    )
     return create_app(session, edge_key)
+
+
+def maps_key_from_file(path: Path) -> str:
+    """Just this one setting: the rest of .env is for the live check scripts."""
+    if not path.is_file():
+        return ""
+    for line in path.read_text().splitlines():
+        name, _, value = line.partition("=")
+        if name.strip() == "PANTRY_MAPS_KEY":
+            return value.strip().strip("\"'")
+    return ""
 
 
 def main() -> None:
@@ -110,8 +129,11 @@ def main() -> None:
 
     port = int(os.environ.get("DATABRICKS_APP_PORT") or os.environ.get("PORT") or 8000)
     dev = os.environ.get("PANTRY_DEV") == "1"
+    env = dict(os.environ)
+    if dev and not env.get("PANTRY_MAPS_KEY"):
+        env["PANTRY_MAPS_KEY"] = maps_key_from_file(Path(".env"))
     # Development listens on this machine only.
-    app = build_app()
+    app = build_app(env)
     web = Path(__file__).resolve().parents[4] / "web"  # present in a source checkout
     if dev and web.is_dir():
         from pantry_agent.adapters.http.dev_web import add_web
