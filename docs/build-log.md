@@ -538,3 +538,8 @@ shows the updated cart instead of ordering.
 
 **Limits:** our six components are still our own code; `validate-color` was stubbed (theme
 colours only); no visual styling comparison; repeatable only by hand.
+
+## Step 26: answered screens shrink to a line
+
+In the web app, once you choose, the options are replaced by one line ("Cooking: ...").
+Typing something else removes the unanswered screen. Only the current screen offers choices.

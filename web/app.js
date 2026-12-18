@@ -90,6 +90,36 @@ function remember(action, data, reply) {
   panel();
 }
 
+// What an answered screen shrinks to. Empty: nothing was chosen, so it just goes.
+function summarize({ name, context }, data) {
+  if (name === "confirm_pantry") {
+    const kept = context.items.filter((i) => i.include).map((i) => i.name);
+    return `In your kitchen: ${kept.join(", ") || "nothing ticked"}`;
+  }
+  if (name === "pick_recipe") return `Cooking: ${data.recipes.find((r) => r.id === context.recipe_id)?.title}`;
+  if (name === "choose_sides" || name === "skip_sides") {
+    const sides = data.sides.filter((s) => context.side_ids?.includes(s.id)).map((s) => s.title);
+    return sides.length ? `On the side: ${sides.join(", ")}` : "No side dish";
+  }
+  if (name === "check_items") return "Ingredients checked";
+  if (name === "choose_plan") {
+    const option = data.options.find((o) => o.id === context.option_id);
+    const how = { in_store: "Shop in store", pickup: "Pickup", delivery: "Delivery" };
+    return `${how[option.fulfillment] ?? option.fulfillment}, $${option.price}`;
+  }
+  if (name === "confirm_order") return "Order confirmed";
+  if (name === "cancel_order") return "Order cancelled";
+  return "";  // e.g. a new time: the updated cart replaces this one
+}
+
+// Takes an answered screen's options off the chat.
+function retire(screen, summary) {
+  if (!screen) return;
+  if (!summary) return screen.bubble.remove();
+  screen.bubble.className = "msg agent chosen";
+  screen.bubble.replaceChildren(`\u2713 ${summary}`);
+}
+
 async function* events(response) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
@@ -126,7 +156,7 @@ function report(surfaceId, error) {
 }
 
 // Sends one turn and draws the answer. Returns what happened, or null if it failed.
-async function turn(path, body) {
+async function turn(path, body, summary = "") {
   busy = true;
   document.body.classList.add("busy");
   const previous = latest;
@@ -157,22 +187,29 @@ async function turn(path, body) {
     document.body.classList.remove("busy");
     busy = false;
   }
-  show(result, previous, path);
+  show(result, previous, path, summary);
   return result;
 }
 
-function show({ surface, text }, previous, path) {
+function show({ surface, text }, previous, path, summary) {
+  // A photo that shows no food leaves the conversation waiting on the same screen.
+  if (!surface && path === "photos") {
+    setActive(previous?.element, true);
+    add(bubble("agent", text || "Done."));
+    return;
+  }
+  // Anything else moves on, so the earlier options come off the screen.
+  // Only say "confirmed" if it was: a changed cart or a refusal comes back instead.
+  if (summary === "Order confirmed" && !/^Order .+ placed/.test(text)) summary = "";
+  retire(previous, summary);
+  latest = null;
   if (!surface) {
-    // A text or button reply without a screen ends the conversation's pause, so the old
-    // screen's buttons would do nothing. A photo that shows no food leaves it waiting.
-    setActive(previous?.element, path === "photos");
     add(bubble("agent", text || "Done."));
     return;
   }
   try {
     const drawn = renderSurface(surface, press);
-    latest = drawn;
-    add(bubble("agent wide", drawn.element));
+    latest = { ...drawn, bubble: add(bubble("agent wide", drawn.element)) };
     steps(STEP_OF[drawn.main] ?? -1);
   } catch (error) {
     console.error(error);
@@ -184,7 +221,7 @@ function show({ surface, text }, previous, path) {
 async function press(action) {
   if (busy) return;
   const data = latest.data;
-  const result = await turn("actions", { version: "1.0", action });
+  const result = await turn("actions", { version: "1.0", action }, summarize(action, data));
   if (result) remember(action, data, result.text);
 }
 
