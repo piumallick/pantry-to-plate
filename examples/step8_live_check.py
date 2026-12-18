@@ -55,6 +55,7 @@ def main() -> None:
         print(f"\nExplanation: {explanation}")
         craving = model.parse_message("what can I cook? something creamy", names).craving
         print(f"Picked up what was fancied: {craving!r}")
+        print(f"Recipe it wrote: {model.write_recipe('pancakes', names)}")
         if len(sys.argv) > 1:  # optional: path to a JPEG of some food
             photo = strip_jpeg_metadata(Path(sys.argv[1]).read_bytes())
             print(f"Seen in the photo: {model.identify(photo, names)}")

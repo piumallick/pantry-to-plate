@@ -88,6 +88,8 @@ def _recipes(screen: dict):
     title, craving = "What would you like to cook?", screen.get("craving", "")
     if screen.get("missed"):
         title = f"I couldn't find “{craving}”. How about one of these?"
+    elif any(r.get("source") == "generated" for r in screen["recipes"]):
+        title = "That one isn't in our recipes, so AI wrote it. Check the ingredients."
     elif craving:
         title = f"Here's what fits “{craving}”"
     return title, main, buttons, data

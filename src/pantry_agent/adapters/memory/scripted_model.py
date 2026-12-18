@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from pantry_agent.core.explain import template
-from pantry_agent.core.model import ParsedItem, ParsedMessage
+from pantry_agent.core.model import DraftIngredient, DraftRecipe, ParsedItem, ParsedMessage
 
 
 def _named_dish(text: str) -> str:
@@ -24,7 +24,32 @@ def _named_dish(text: str) -> str:
     return "" if re.match(vague, dish) else dish
 
 
+# It can't write recipes; these few are fixed answers so the flow can be tried.
+_CANNED = {
+    "pancakes": (
+        30,
+        "flour 1.5 cup,milk 1.25 cup,eggs 1 each,butter 3 tbsp,sugar 1 tbsp,"
+        "baking powder 2 tsp,salt",
+    ),
+    "tomato omelette": (15, "eggs 6 each,tomato 2 each,onion 1 each,butter 1 tbsp,salt"),
+    "garlic butter rice": (25, "rice 1.5 cup,garlic 4 each,butter 2 tbsp,salt"),
+}
+
+
 class ScriptedModel:
+    def write_recipe(self, dish: str, known_names: list[str]) -> DraftRecipe | None:
+        if dish not in _CANNED:
+            return None
+        minutes, listing = _CANNED[dish]
+        lines = []
+        for part in listing.split(","):
+            found = re.fullmatch(r"(.+?)(?: ([\d.]+) (\w+))?", part)
+            amount = float(found[2]) if found[2] else None
+            lines.append(DraftIngredient(name=found[1], amount=amount, unit=found[3] or ""))
+        return DraftRecipe(
+            title=dish.capitalize(), servings=4, time_min=minutes, ingredients=tuple(lines)
+        )
+
     def identify(self, image: bytes, known_names: list[str]) -> list[str]:
         return ["chicken thighs", "garlic"]  # it can't see; fixed answer for local work
 
@@ -47,8 +72,11 @@ class ScriptedModel:
             return ParsedMessage(intent="pantry", items=items, max_time_min=max_time)
         if re.search(r"\b(cook|recipe|recipes|dinner|make|bake)\b", lowered):
             wanted = re.search(r"something (.+?)(?: in \d+| for \w+|[.?!,]|$)", lowered)
-            craving = wanted[1] if wanted else _named_dish(lowered)
-            return ParsedMessage(intent="recipes", max_time_min=max_time, craving=craving)
+            dish = "" if wanted else _named_dish(lowered)
+            craving = wanted[1] if wanted else dish
+            return ParsedMessage(
+                intent="recipes", max_time_min=max_time, craving=craving, dish=dish[:80]
+            )
         return ParsedMessage(intent="other")
 
     def _item(self, part: str, known_names: list[str]) -> ParsedItem | None:

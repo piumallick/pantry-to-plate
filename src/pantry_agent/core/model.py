@@ -28,6 +28,28 @@ class ParsedMessage(BaseModel):
     max_time_min: int | None = None
     # What they fancy, e.g. "something creamy"; empty if they didn't say.
     craving: str = Field(default="", max_length=200)
+    # A particular dish they named ("pancakes"); empty for vague wishes.
+    dish: str = Field(default="", max_length=80)
+
+
+class DraftIngredient(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(min_length=1, max_length=40)
+    amount: float | None = Field(default=None, gt=0, le=10000)
+    unit: str = ""
+    essential: bool = True
+
+
+class DraftRecipe(BaseModel):
+    """A recipe as the model wrote it. Not trusted until recipe_writer has checked it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    title: str = Field(min_length=1, max_length=80)
+    servings: int = Field(ge=1, le=12)
+    time_min: int = Field(ge=1, le=600)
+    ingredients: tuple[DraftIngredient, ...] = Field(min_length=1, max_length=25)
 
 
 class ModelError(RuntimeError):
@@ -43,6 +65,10 @@ class ChatClient(Protocol):
 class ModelClient(Protocol):
     def parse_message(self, text: str, known_names: list[str]) -> ParsedMessage: ...
     def explain(self, facts: dict) -> str: ...
+    def write_recipe(self, dish: str, known_names: list[str]) -> DraftRecipe | None:
+        """A recipe for the dish, or None if it can't be made from the known ingredients."""
+        ...
+
     def identify(self, image: bytes, known_names: list[str]) -> list[str]:
         """Names of the food seen in a JPEG photo."""
         ...

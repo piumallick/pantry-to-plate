@@ -446,3 +446,20 @@ data. Both fixed; the screen now says what it matched or couldn't find. The cake
 
 **Still not built:** the "curated + LLM fallback" choice made at the start, where the model
 writes a recipe we don't hold.
+
+## Step 19: AI recipe fallback
+
+A named dish that no catalog title covers is written by the model (`core/recipe_writer.py`).
+**No real model has been tried; the local stand-in has three fixed answers.**
+
+| Rule | Why |
+|---|---|
+| Every ingredient must be on the store's list, or the draft is dropped | Allergens and products come from that list. |
+| Allergy and time filters run on the result | Same rules as curated recipes. |
+| Labelled "AI-written", ingredients shown | The model can still omit or misjudge; the user decides. |
+| No cooking instructions | Nothing unverified about food safety. |
+| Allergies are not sent to the model | Health data; code filters instead. |
+| The recipe lives in the conversation only | Unreviewed text doesn't enter the catalog. |
+
+**Still open:** no review path into the curated catalog; no sides for AI-written dishes; a
+curated dish named differently ("noodles with peanut sauce") may be rewritten.

@@ -29,6 +29,7 @@ from pantry_agent.core import views
 from pantry_agent.core.domain.gap import GapStatus
 from pantry_agent.core.domain.pantry import PantryItem, PantrySource
 from pantry_agent.core.domain.quantities import Quantity, Unit, UnknownUnitError
+from pantry_agent.core.domain.recipes import Recipe
 from pantry_agent.core.domain.substitutions import pantry_substitutes
 from pantry_agent.core.explain import explain_options
 from pantry_agent.core.model import ModelClient, ModelError, ParsedItem
@@ -40,6 +41,7 @@ from pantry_agent.core.orders import (
     Slot,
 )
 from pantry_agent.core.ports import Channel, GeoPoint, Ports
+from pantry_agent.core.recipe_writer import title_fits, write_recipe
 from pantry_agent.core.service import (
     NEAREST_STORES,
     check_gap,
@@ -62,6 +64,8 @@ class State(TypedDict, total=False):
     parsed_items: list[dict]
     max_time_min: int | None
     craving: str
+    dish: str
+    generated: dict | None
     photo_names: list[str]
     from_photo: bool
     pantry_mode: str  # where the rows to confirm come from: add, saved or history
@@ -130,6 +134,7 @@ def build_graph(deps: Deps, checkpointer: Any):
         update: dict = {
             "max_time_min": parsed.max_time_min,
             "craving": parsed.craving,
+            "dish": parsed.dish,
             "from_photo": False,
             "pantry_mode": "add",
             "reply": "",
@@ -253,10 +258,21 @@ def build_graph(deps: Deps, checkpointer: Any):
         missed = found is not None and not matches
         if missed:  # say so, and show what we do have
             matches = suggest_recipes(ports, customer, max_time_min=limit)
+        written = None
+        dish = state.get("dish", "")
+        if dish and not any(title_fits(dish, r.title) for r in ports.recipes.all()):
+            # A search can return its nearest guess; that isn't the dish they named.
+            missed = True
+            if recipe := write_recipe(deps.model, dish, names()):
+                # The same allergy and time rules as for any recipe.
+                safe = suggest_recipes(ports, customer, max_time_min=limit, recipes=[recipe])
+                if safe:
+                    matches, written, missed = safe, recipe.model_dump(mode="json"), False
         if not matches:
             return Command(goto=END, update={"reply": "I don't have a recipe that fits."})
-        cards = [views.recipe_card(m) for m in matches]
-        return Command(goto="pick_recipe", update={"recipes": cards, "craving_missed": missed})
+        cards = [views.recipe_card(m, ports.catalog.ontology()) for m in matches]
+        update = {"recipes": cards, "craving_missed": missed, "generated": written}
+        return Command(goto="pick_recipe", update=update)
 
     def pick_recipe(state: State) -> Command:
         answer = interrupt(
@@ -276,6 +292,8 @@ def build_graph(deps: Deps, checkpointer: Any):
         return Command(goto="offer_sides", update=update)
 
     def offer_sides(state: State) -> Command:
+        if _written(state):  # no curated pairings for an AI-written dish
+            return Command(goto="check_items", update={"side_ids": []})
         sides = safe_sides(ports, state["customer_ref"], state["recipe_id"])
         if not sides:
             return Command(goto="check_items")
@@ -298,6 +316,7 @@ def build_graph(deps: Deps, checkpointer: Any):
             confirmed=confirmed,
             denied=denied,
             swapped=state.get("swapped", []),
+            extra=_written(state),
         )
         unsure = [line for line in gap.lines if line.status is GapStatus.CHECK]
         ontology = ports.catalog.ontology()
@@ -333,8 +352,10 @@ def build_graph(deps: Deps, checkpointer: Any):
             confirmed=state.get("confirmed", []),
             denied=state.get("denied", []),
             swapped=state.get("swapped", []),
+            extra=_written(state),
         )
-        title = ports.recipes.get(state["recipe_id"]).title
+        written = _written(state)
+        title = written[0].title if written else ports.recipes.get(state["recipe_id"]).title
         if not shopping.gap.to_buy:
             return Command(goto=END, update={"reply": f"You have everything for {title}."})
         stores = ports.stores.nearby(GeoPoint(**state["location"]), NEAREST_STORES)
@@ -479,6 +500,14 @@ def build_graph(deps: Deps, checkpointer: Any):
     ):
         graph.add_node(node.__name__, node, destinations=goes_to)
     return graph.compile(checkpointer=checkpointer)
+
+
+def _written(state: State) -> list[Recipe]:
+    """The AI-written recipe, if that is the one they picked."""
+    data = state.get("generated")
+    if not data or data["id"] != state.get("recipe_id"):
+        return []
+    return [Recipe.model_validate(data)]
 
 
 def _dishes(state: State) -> list[str]:

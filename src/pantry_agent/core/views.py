@@ -7,6 +7,7 @@ from decimal import Decimal
 from pantry_agent.core.domain.gap import GapLine
 from pantry_agent.core.domain.ontology import Ontology
 from pantry_agent.core.domain.quantities import Unit
+from pantry_agent.core.domain.recipes import RecipeSource
 from pantry_agent.core.domain.recommend import RecipeMatch
 from pantry_agent.core.domain.substitutions import Substitution
 from pantry_agent.core.orders import OrderDraft, OrderLine, Slot
@@ -22,8 +23,8 @@ def pantry_row(ingredient_id: str, name: str, amount: float | None, unit: Unit |
     }
 
 
-def recipe_card(match: RecipeMatch) -> dict:
-    return {
+def recipe_card(match: RecipeMatch, ontology: Ontology) -> dict:
+    card = {
         "id": match.recipe.id,
         "title": match.recipe.title,
         "image": match.recipe.image,
@@ -32,6 +33,15 @@ def recipe_card(match: RecipeMatch) -> dict:
         "to_buy": len(match.gap.to_buy),
         "source": match.recipe.source.value,
     }
+    if match.recipe.source is RecipeSource.GENERATED:
+        # Shown so the user can judge what the model wrote.
+        card["ingredients"] = [
+            f"{line.quantity} {ontology[line.ingredient_id].name}".replace(" each ", " ")
+            if line.quantity
+            else ontology[line.ingredient_id].name
+            for line in match.recipe.ingredients
+        ]
+    return card
 
 
 def check_row(line: GapLine, ontology: Ontology) -> dict:

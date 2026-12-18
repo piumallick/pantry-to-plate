@@ -1,0 +1,62 @@
+"""Recipes written by the model, for dishes the catalog doesn't have.
+
+Everything is checked here. A draft is used only if every ingredient is one the
+store's list knows, because that is where allergens and products come from:
+dropping or guessing an ingredient could hide an allergen. Allergy, time and
+pantry rules are then applied by the same code as for curated recipes.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from collections.abc import Mapping
+
+from pantry_agent.core.domain.quantities import Quantity, Unit, UnknownUnitError
+from pantry_agent.core.domain.recipes import Recipe, RecipeIngredient, RecipeSource
+from pantry_agent.core.model import DraftRecipe, ModelClient, ModelError
+
+_FILLER = {"a", "an", "and", "some", "the", "with"}
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.lower())) - _FILLER
+
+
+def title_fits(dish: str, title: str) -> bool:
+    """Whether a catalog title is the dish that was named."""
+    return _words(dish) <= _words(title)
+
+
+def checked(draft: DraftRecipe, ids_by_name: Mapping[str, str]) -> Recipe | None:
+    lines: dict[str, RecipeIngredient] = {}
+    for item in draft.ingredients:
+        ingredient_id = ids_by_name.get(item.name.strip().lower())
+        if ingredient_id is None or ingredient_id in lines:
+            return None
+        quantity = None
+        if item.amount is not None:
+            try:
+                unit = Unit.parse(item.unit or "each")
+            except UnknownUnitError:
+                return None
+            quantity = Quantity(amount=item.amount, unit=unit)
+        lines[ingredient_id] = RecipeIngredient(
+            ingredient_id=ingredient_id, quantity=quantity, essential=item.essential
+        )
+    return Recipe(
+        id=f"rcp:ai_{uuid.uuid4().hex[:12]}",
+        title=draft.title.strip(),
+        servings=draft.servings,
+        time_min=draft.time_min,
+        ingredients=tuple(lines.values()),
+        source=RecipeSource.GENERATED,
+    )
+
+
+def write_recipe(model: ModelClient, dish: str, ids_by_name: Mapping[str, str]) -> Recipe | None:
+    try:
+        draft = model.write_recipe(dish, sorted(ids_by_name))
+    except ModelError:
+        return None
+    return checked(draft, ids_by_name) if draft else None

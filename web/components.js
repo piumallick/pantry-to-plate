@@ -56,11 +56,13 @@ function RecipeCardList(node, model) {
     return h("label", { class: "card" },
       h("input", { type: "radio", name, checked: model.get(node.selected) === recipe.id, onchange: () => model.set(node.selected, recipe.id) }),
       art(recipe.title, recipe.image),
+      recipe.source === "generated" && h("span", { class: "badge ai" }, "AI-written"),
       h("strong", {}, recipe.title),
       h("span", { class: "meta" }, `${recipe.time_min} min`),
       meter,
       h("span", { class: recipe.to_buy ? "meta" : "meta good" },
-        recipe.to_buy ? `${recipe.to_buy} to buy` : "You have everything"));
+        recipe.to_buy ? `${recipe.to_buy} to buy` : "You have everything"),
+      recipe.ingredients && h("ul", { class: "ingredients" }, recipe.ingredients.map((i) => h("li", {}, i))));
   }));
 }
 

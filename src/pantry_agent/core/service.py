@@ -78,11 +78,16 @@ def suggest_recipes(
     *,
     max_time_min: int | None = None,
     only: Collection[str] | None = None,
+    recipes: Sequence[Recipe] | None = None,
 ) -> list[RecipeMatch]:
     """only: limit to these recipe ids. Ids we don't hold are ignored."""
     profile = ports.profiles.get(customer_ref)
     return recommend_recipes(
-        [r for r in ports.recipes.all() if only is None or r.id in only],
+        [
+            r
+            for r in (ports.recipes.all() if recipes is None else recipes)
+            if only is None or r.id in only
+        ],
         ports.pantry.get(customer_ref),
         ports.catalog.ontology(),
         avoid=profile.avoid,
@@ -100,6 +105,7 @@ def check_gap(
     confirmed: Collection[str] = (),
     denied: Collection[str] = (),
     swapped: Collection[str] = (),
+    extra: Sequence[Recipe] = (),
 ) -> tuple[list[PantryItem], GapReport]:
     """What's missing, taking the user's answers to "do you have this?" into account.
 
@@ -114,7 +120,9 @@ def check_gap(
         for item in ports.pantry.get(customer_ref)
         if not any(_related(item.ingredient_id, d, ontology) for d in denied)
     ]
-    recipes = [ports.recipes.get(r) for r in recipe_ids]
+    # extra: recipes held by the conversation rather than the catalog.
+    held = {r.id: r for r in extra}
+    recipes = [held.get(r) or ports.recipes.get(r) for r in recipe_ids]
     for recipe in recipes:
         if not is_safe(recipe, profile.avoid, ontology):
             raise UnsafeRecipeError(recipe.id)
@@ -142,6 +150,7 @@ def plan_shopping(
     confirmed: Collection[str] = (),
     denied: Collection[str] = (),
     swapped: Collection[str] = (),
+    extra: Sequence[Recipe] = (),
 ) -> ShoppingPlan:
     pantry, gap = check_gap(
         ports,
@@ -150,6 +159,7 @@ def plan_shopping(
         confirmed=confirmed,
         denied=denied,
         swapped=swapped,
+        extra=extra,
     )
     profile = ports.profiles.get(customer_ref)
     ontology = ports.catalog.ontology()
