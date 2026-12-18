@@ -21,6 +21,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import replace
+from pathlib import Path
 
 from fastapi import FastAPI
 
@@ -99,7 +100,18 @@ def main() -> None:
     port = int(os.environ.get("DATABRICKS_APP_PORT") or os.environ.get("PORT") or 8000)
     dev = os.environ.get("PANTRY_DEV") == "1"
     # Development listens on this machine only.
-    uvicorn.run(build_app(), host="127.0.0.1" if dev else "0.0.0.0", port=port)
+    app = build_app()
+    web = Path(__file__).resolve().parents[4] / "web"  # present in a source checkout
+    if dev and web.is_dir():
+        from pantry_agent.adapters.http.dev_web import add_web
+
+        add_web(
+            app,
+            web,
+            os.environ.get("PANTRY_EDGE_KEY") or "local-development-key",
+            scripted_model=not os.environ.get("PANTRY_GATEWAY_URL"),
+        )
+    uvicorn.run(app, host="127.0.0.1" if dev else "0.0.0.0", port=port)
 
 
 if __name__ == "__main__":

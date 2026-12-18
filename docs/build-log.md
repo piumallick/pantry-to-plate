@@ -365,3 +365,22 @@ vision model. **Tested against fakes only; no real model has seen a photo.**
 
 **Still open:** an item confirmed without an amount replaces the saved one, as in chat. Removing
 EXIF also removes the rotation flag. Loyalty history and saved lists are not built.
+
+## Step 12: web front end
+
+**Built:** `web/` (plain HTML, CSS and JavaScript modules, no dependencies) and
+`adapters/http/dev_web.py`.
+
+| Choice | Why |
+|---|---|
+| No framework or build step | Nothing to install or audit; six components don't need one. |
+| Our own small A2UI renderer | Covers only what our server sends; easy to read. |
+| Server text is never treated as HTML; strict content policy | Stops injected scripts. |
+| Photos shrunk to JPEG in the browser | Smaller upload, correct rotation, no hidden details. |
+| The edge key stays on the server in local use | A browser must never hold it. |
+
+**Tried** in the built-in browser with the stand-in model: typed pantry, recipe, side, quick check,
+store comparison, pickup checkout, time change, order, photo upload, dark mode, phone width.
+**Not tried:** a real model, delivery checkout, in-store choice, screen readers, other browsers.
+**For a retailer app:** set `window.PANTRY_CONFIG` (`apiBase`, `getToken`, `locations`). The page
+and API Management on different addresses also need a CORS policy, not written yet.

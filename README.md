@@ -3,7 +3,10 @@
 A chat assistant that suggests recipes from what you already have, finds the missing
 ingredients at nearby stores (or online), and shows it all as A2UI screens.
 
-**Status:** back end and middleware prototype. Stores, prices, stock and orders are made-up
+**Try the web app:** `PANTRY_DEV=1 .venv/bin/python -m pantry_agent.adapters.http.main`, then open
+http://localhost:8000.
+
+**Status:** back end, middleware and web prototype. Stores, prices, stock and orders are made-up
 sample data; no real model or Databricks workspace has been connected yet. No front end.
 Storage is Postgres/Lakebase-ready (tested on local Postgres).
 

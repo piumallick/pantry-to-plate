@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pantry to Plate</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">P</span>
+      <div><h1>Pantry to Plate</h1><p>Cook what you have. Fetch only what's missing.</p></div>
+    </div>
+    <div class="top-actions">
+      <label class="field">Starting from <select id="location"></select></label>
+      <button id="theme" class="ghost" type="button">Light / dark</button>
+      <button id="reset" class="ghost" type="button">New chat</button>
+    </div>
+  </header>
+  <p id="banner" class="banner" hidden></p>
+  <ol id="steps" class="steps" aria-label="Progress"></ol>
+  <div class="layout">
+    <main class="chat">
+      <div id="log" class="log" aria-live="polite"></div>
+      <div id="chips" class="chips"></div>
+      <form id="composer" class="composer">
+        <label class="attach" title="Add a photo of your food">
+          <input id="photo" type="file" accept="image/*">
+          <span aria-hidden="true">&#128247;</span><span class="sr">Add a photo</span>
+        </label>
+        <label class="sr" for="text">Message</label>
+        <textarea id="text" rows="1" maxlength="2000" placeholder="Tell me what you have, or ask what to cook"></textarea>
+        <button id="send" class="primary" type="submit">Send</button>
+      </form>
+    </main>
+    <aside id="panel" class="panel" aria-label="Your plan"></aside>
+  </div>
+</body>
+</html>

@@ -1,0 +1,231 @@
+import { h } from "./dom.js";
+import { renderSurface } from "./a2ui.js";
+import { route } from "./components.js";
+
+// A host app overrides these: its own API address, login token and user location.
+const config = {
+  apiBase: "/api/v1",
+  getToken: async () => null,
+  locations: [
+    { name: "Sample: downtown Chicago", lat: 41.88, lon: -87.64 },
+    { name: "Sample: north of downtown", lat: 41.92, lon: -87.65 },
+    { name: "Sample: south of downtown", lat: 41.84, lon: -87.63 },
+  ],
+  ...window.PANTRY_CONFIG,
+};
+
+const STEPS = ["Pantry", "Recipe", "Sides", "Check", "Stores", "Order"];
+const STEP_OF = { PantryConfirm: 0, RecipeCardList: 1, SidesCarousel: 2, ItemCheck: 3, PlanComparison: 4, CartReview: 5 };
+const CHIPS = [
+  "I have 2 lb chicken thighs, some rice and garlic",
+  "What can I cook in 30 minutes?",
+  "Cook something with rice",
+];
+
+const $ = (id) => document.getElementById(id);
+let thread, plan, busy = false, latest = null;
+
+function reset() {
+  if (busy) return;
+  thread = crypto.randomUUID();
+  plan = { pantry: [], recipe: null, sides: [], option: null, order: null };
+  latest = null;
+  $("log").replaceChildren(bubble("agent", "Hi! Tell me what's in your kitchen, send a photo, or ask what to cook."));
+  steps(-1);
+  panel();
+}
+
+function bubble(who, ...content) {
+  return h("div", { class: `msg ${who}` }, ...content);
+}
+
+function add(node) {
+  $("log").append(node);
+  node.scrollIntoView({ behavior: "smooth", block: node.offsetHeight > $("log").clientHeight ? "start" : "nearest" });
+  return node;
+}
+
+function steps(current) {
+  $("steps").replaceChildren(...STEPS.map((name, i) =>
+    h("li", { class: i < current ? "done" : i === current ? "now" : "", "aria-current": i === current ? "step" : null }, name)));
+}
+
+function panel() {
+  const section = (title, body) => h("section", {}, h("h3", {}, title), body);
+  const parts = [
+    plan.pantry.length > 0 && section("In your kitchen", h("ul", { class: "tags" }, plan.pantry.map((p) => h("li", {}, p)))),
+    plan.recipe && section("Cooking", h("p", {}, [plan.recipe, ...plan.sides].join(" + "))),
+    plan.option && section(plan.option.fulfillment === "in_store" ? "Your trip" : "Your order", route(plan.option)),
+    plan.order && section("Confirmed", h("p", { class: "good" }, plan.order)),
+  ].filter(Boolean);
+  $("panel").replaceChildren(h("h2", {}, "Your plan"),
+    ...(parts.length ? parts : [h("p", { class: "meta" }, "It fills in as we go.")]));
+}
+
+function setActive(surface, active) {
+  surface?.classList.toggle("stale", !active);
+  surface?.querySelectorAll("input, select, button").forEach((el) => {
+    el.disabled = !active || el.dataset.locked === "1";
+  });
+}
+
+function remember(action, data, reply) {
+  if (action.name === "confirm_pantry") {
+    const added = action.context.items.filter((i) => i.include).map((i) => i.name);
+    plan.pantry = [...new Set([...plan.pantry, ...added])];
+  } else if (action.name === "pick_recipe") {
+    plan = { ...plan, recipe: data.recipes.find((r) => r.id === action.context.recipe_id)?.title, sides: [], option: null, order: null };
+  } else if (action.name === "choose_sides") {
+    plan.sides = data.sides.filter((s) => action.context.side_ids.includes(s.id)).map((s) => s.title);
+  } else if (action.name === "choose_plan") {
+    plan.option = data.options.find((o) => o.id === action.context.option_id);
+  } else if (action.name === "confirm_order" && /^Order .+ placed/.test(reply)) {
+    plan.order = reply;
+  }
+  panel();
+}
+
+async function* events(response) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += value;
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop();
+    for (const block of blocks)
+      if (block.startsWith("data: ")) yield JSON.parse(block.slice(6));
+  }
+}
+
+// Sends one turn and draws the answer. Returns what happened, or null if it failed.
+async function turn(path, body) {
+  busy = true;
+  document.body.classList.add("busy");
+  const previous = latest;
+  setActive(previous?.element, false);
+  const waiting = add(bubble("agent waiting", h("span", { class: "dots" }, h("i"), h("i"), h("i")), h("span", {}, "Sending...")));
+  const result = { surface: null, text: "" };
+  try {
+    const token = await config.getToken();
+    const response = await fetch(`${config.apiBase}/conversations/${thread}/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(response.status === 429 ? "Too many messages. Wait a minute." : `The server refused that (${response.status}).`);
+    let finished = false;
+    for await (const event of events(response)) {
+      if (event.type === "progress") waiting.lastChild.textContent = event.text;
+      else if (event.type === "a2ui" && event.message.createSurface) result.surface = event.message.createSurface;
+      else if (event.type === "text") result.text = event.text;
+      else if (event.type === "error") throw new Error(event.text);
+      else if (event.type === "done") finished = true;
+    }
+    if (!finished) throw new Error("The connection dropped before the answer finished.");
+  } catch (error) {
+    setActive(previous?.element, true);
+    add(bubble("agent error", error.message || "I couldn't reach the server."));
+    return null;
+  } finally {
+    waiting.remove();
+    document.body.classList.remove("busy");
+    busy = false;
+  }
+  show(result, previous, path);
+  return result;
+}
+
+function show({ surface, text }, previous, path) {
+  if (!surface) {
+    // A text or button reply without a screen ends the conversation's pause, so the old
+    // screen's buttons would do nothing. A photo that shows no food leaves it waiting.
+    setActive(previous?.element, path === "photos");
+    add(bubble("agent", text || "Done."));
+    return;
+  }
+  try {
+    const drawn = renderSurface(surface, press);
+    latest = drawn;
+    add(bubble("agent wide", drawn.element));
+    steps(STEP_OF[drawn.main] ?? -1);
+  } catch (error) {
+    console.error(error);
+    add(bubble("agent", text));  // the server's plain-text version of the screen
+  }
+}
+
+async function press(action) {
+  if (busy) return;
+  const data = latest.data;
+  const result = await turn("actions", { version: "1.0", action });
+  if (result) remember(action, data, result.text);
+}
+
+const here = () => {
+  const { lat, lon } = config.locations[$("location").value];
+  return { lat, lon };
+};
+
+async function say(text) {
+  if (busy || !text.trim()) return;
+  add(bubble("user", text));
+  await turn("messages", { text, location: here() });
+}
+
+// Shrinks to a JPEG in the browser. Redrawing also drops hidden details and fixes rotation.
+async function toJpeg(file) {
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  const canvas = new OffscreenCanvas(bitmap.width * scale, bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 });
+}
+
+async function sendPhoto(file) {
+  if (busy || !file) return;
+  let jpeg;
+  try {
+    jpeg = await toJpeg(file);
+  } catch {
+    add(bubble("agent error", "I couldn't open that picture. Try a JPEG or PNG."));
+    return;
+  }
+  const url = URL.createObjectURL(jpeg);
+  add(bubble("user", h("img", { src: url, alt: "Your photo", class: "thumb" })));
+  const image = await new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(",")[1]);
+    reader.readAsDataURL(jpeg);
+  });
+  await turn("photos", { image, location: here() });
+}
+
+$("composer").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (busy) return;
+  const text = $("text").value;
+  $("text").value = "";
+  say(text);
+});
+$("text").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); }
+});
+$("photo").addEventListener("change", (e) => { sendPhoto(e.target.files[0]); e.target.value = ""; });
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => { e.preventDefault(); sendPhoto(e.dataTransfer.files[0]); });
+$("reset").addEventListener("click", reset);
+$("theme").addEventListener("click", () => {
+  const dark = getComputedStyle(document.documentElement).colorScheme === "dark";
+  document.documentElement.dataset.theme = dark ? "light" : "dark";
+});
+$("location").replaceChildren(...config.locations.map((l, i) => h("option", { value: i }, l.name)));
+$("chips").replaceChildren(...CHIPS.map((text) => h("button", { type: "button", class: "chip", onclick: () => say(text) }, text)));
+fetch("/dev-info").then((r) => (r.ok ? r.json() : null)).then((info) => {
+  if (!info) return;
+  $("banner").hidden = false;
+  $("banner").textContent = "Local demo: made-up stores, prices and orders." +
+    (info.scripted_model ? " A simple stand-in replaces the AI model, so use phrases like the suggestions; it can't see photos." : "");
+}).catch(() => {});
+reset();
