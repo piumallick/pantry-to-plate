@@ -1,25 +1,58 @@
 # Pantry-to-Plate
 
 A chat assistant that suggests recipes from what you already have, finds the missing
-ingredients at nearby stores (or online), and shows it all as A2UI screens.
+ingredients at nearby stores (or online), and shows it all as A2UI 1.0 screens.
 
-**Try the web app:** `PANTRY_DEV=1 .venv/bin/python -m pantry_agent.adapters.http.main`, then open
-http://localhost:8000.
+**Status:** a working prototype on made-up data. Stores, prices, stock and orders are sample
+data. No real AI model, Databricks workspace or Azure service has been connected yet.
 
-**Status:** back end, middleware and web prototype. Stores, prices, stock and orders are made-up
-sample data; no real model or Databricks workspace has been connected yet. No front end.
-Storage is Postgres/Lakebase-ready (tested on local Postgres).
-
-## Run it
+## Try it
 
 Needs Python 3.12 or newer.
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
-.venv/bin/pytest
-.venv/bin/python examples/step6_demo.py
+PANTRY_DEV=1 .venv/bin/python -m pantry_agent.adapters.http.main
 ```
+
+Open http://localhost:8000. A simple stand-in replaces the AI model, so use phrases like the
+suggestions on screen. It can write three dishes that aren't in the sample recipes: pancakes,
+tomato omelette and garlic butter rice.
+
+## What works
+
+- Pantry from chat, a photo (needs a real model), recent purchases or a saved list
+- Recipes with allergy, time and pantry rules; sides
+- Store options weighing price, travel, stops, stock certainty and substitutions; delivery and
+  pickup, with a signed confirmation before any order
+- Recipes written by the model for dishes we lack, checked, labelled and queued for review
+- "Delete my data", conversation expiry (30 days)
+
+## Review AI-written recipes
+
+```bash
+.venv/bin/python -m pantry_agent.adapters.review_cli list
+```
+
+Then `approve "<key>"` or `reject "<key>"`.
+
+## Tests
+
+```bash
+.venv/bin/ruff check .
+.venv/bin/pytest
+```
+
+The database tests need a local Postgres and are skipped without one. Every screen a test
+produces is checked against the official A2UI 1.0 schemas.
+
+## HTTP interface
+
+The server trusts its edge (API Management), so requests need `X-Edge-Key` and
+`X-Customer-Ref`; in local development the web page's requests get them added. The routes are
+listed in `src/pantry_agent/adapters/http/app.py`. A client may send
+`A2UI-Renderer-Capabilities`; without our catalogs it receives text only.
 
 ## Where to look
 
@@ -27,18 +60,14 @@ python3 -m venv .venv
 |---|---|
 | `docs/backend-middleware-design.md` | Architecture and open questions |
 | `docs/build-log.md` | Each build step: what, why, what's left |
+| `docs/deployment-checklist.md` | Connecting real services, step by step |
 | `src/pantry_agent/core/domain/` | Pure logic: quantities, gap analysis, sourcing, trip optimizer |
 | `src/pantry_agent/core/graph.py` | The conversation (LangGraph) |
 | `src/pantry_agent/core/ui/` | A2UI screens and component catalog |
-| `src/pantry_agent/adapters/` | Sample metro (in memory) and model gateway client |
+| `src/pantry_agent/adapters/` | HTTP, Lakebase, Azure Maps, model gateway, sample data |
+| `web/` | Web app (plain HTML, CSS and JavaScript) |
 
-To use a real model, copy `.env.example` to `.env` and run `examples/step8_live_check.py`.
+To try a real model, copy `.env.example` to `.env`, fill it in, and run
+`examples/step8_live_check.py`. Never commit or paste the token.
 
-## Run the server locally
-
-```bash
-PANTRY_DEV=1 .venv/bin/python -m pantry_agent.adapters.http.main
-```
-
-Listens on 127.0.0.1:8000 with memory storage and the scripted model. Requests need the headers
-`X-Edge-Key: local-development-key` and `X-Customer-Ref: <any id>`.
+Recipe photos are from Wikimedia Commons; see `web/credits.html`.

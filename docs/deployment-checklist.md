@@ -138,7 +138,8 @@ failed" warning. The package calls, the table property and the permissions are u
       your testers
 - [ ] Create the named values listed at the top of `edge/apim-policy.xml`
 - [ ] Add an API with the three POST operations `messages`, `actions` and `photos`
-      under `/v1/conversations/{id}/`, plus `DELETE /v1/customer`; apply the policy
+      under `/v1/conversations/{id}/`, plus `DELETE /v1/customer` and `GET /v1/capabilities`;
+      apply the policy
 - [ ] Keep request and response body logging off for this API
 
 **Checks**
@@ -172,4 +173,6 @@ failed" warning. The package calls, the table property and the permissions are u
 - No payment step
 - Conversations are deleted after 30 days (`PANTRY_RETENTION_DAYS`); agree the period with privacy
 - Secrets have no rotation plan
-- No front end that draws the A2UI screens
+- The web app is a prototype: it isn't hosted anywhere or embedded in the retailer's app
+- Recipe photos are stand-ins from Wikimedia Commons; use the retailer's own
+- Kroger-like colours: get brand approval before presenting it as Kroger

@@ -327,6 +327,20 @@ cost(P) = travel_minutes(P)
 
 ---
 
+### As built (2026-12-18)
+
+- Six custom components: `PantryConfirm`, `RecipeCardList`, `SidesCarousel`, `ItemCheck`,
+  `PlanComparison`, `CartReview`. `IngredientChecklist`, `TripMap`, `OrderStatus` and `CookMode`
+  from the table above aren't built.
+- Each screen is one `createSurface`; there are no streamed data-model updates.
+- Our HTTP transport: `GET /api/v1/capabilities`, the `A2UI-Renderer-Capabilities` header, and
+  `action` and `error` messages on the actions route.
+- The recipe fallback writes ingredients only, with no instructions, and unreviewed recipes are
+  shown labelled. See build-log steps 19 to 22.
+- Web first: a plain web app in `web/` stands in for the host app.
+
+---
+
 ## 6. Data platform
 
 ### 6.1 Storage roles

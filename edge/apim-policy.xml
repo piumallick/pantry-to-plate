@@ -1,7 +1,8 @@
 <!--
   Azure API Management policy for the agent API. NOT YET TRIED ON A REAL INSTANCE.
 
-  Expose only the three POST operations under /v1/conversations/ in APIM
+  Expose only the three POSTs under /v1/conversations/, DELETE /v1/customer and
+  GET /v1/capabilities in APIM
   (messages, actions, photos),
   and DELETE /v1/customer.
   Named values to create (mark the secrets as secret):
