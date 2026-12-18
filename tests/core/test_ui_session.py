@@ -210,7 +210,7 @@ def test_a_craving_narrows_the_recipe_list():
 
 def test_a_craving_nothing_fits_is_admitted():
     app = App().say("cook something purple")
-    assert "couldn't find that" in json.dumps(app.surface)
+    assert "couldn't find" in json.dumps(app.surface)
     assert app.data["recipes"]
 
 
@@ -264,3 +264,16 @@ def test_saying_you_have_something_keeps_the_known_amount():
 
 def test_an_empty_pantry_says_so():
     assert "empty" in App().say("show my pantry").turn.text
+
+
+def test_a_named_dish_is_the_one_shown():
+    app = App().say("I want to cook pineapple upside down cake")
+    assert [r["title"] for r in app.data["recipes"]] == ["Pineapple upside-down cake"]
+    app.press("pick_recipe")
+    assert app.surface  # carries on to the shopping steps
+
+
+@pytest.mark.parametrize("dish", ["chocolate lava cake", "chicken tikka masala"])
+def test_a_dish_we_lack_is_admitted_not_swapped(dish):
+    app = App().say(f"I want to make {dish}")
+    assert f"couldn't find “{dish}”" in json.dumps(app.surface, ensure_ascii=False)

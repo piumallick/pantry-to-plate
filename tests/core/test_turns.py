@@ -71,7 +71,8 @@ def test_the_recommendation_says_when_times_are_estimated():
 
 def test_every_sample_recipe_picture_exists():
     web = Path(__file__).parents[2] / "web"
-    assert all((web / r.image).is_file() for r in sample_metro.RECIPES)
+    pictured = [r for r in sample_metro.RECIPES if r.image]
+    assert all((web / r.image).is_file() for r in pictured)
     # Licences require naming the photographer.
     credits = (web / "credits.html").read_text()
-    assert all(f'src="{r.image}"' in credits for r in sample_metro.RECIPES)
+    assert all(f'src="{r.image}"' in credits for r in pictured)

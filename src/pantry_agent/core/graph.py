@@ -264,6 +264,7 @@ def build_graph(deps: Deps, checkpointer: Any):
                 "surface": "RecipeCardList",
                 "recipes": state["recipes"],
                 "missed": state.get("craving_missed", False),
+                "craving": state.get("craving", ""),
             }
         )
         if (command := typed(answer)) is not None:

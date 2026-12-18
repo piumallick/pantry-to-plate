@@ -85,9 +85,11 @@ def _recipes(screen: dict):
         "selected": _bind("/selected"),
     }
     buttons = [_button("ok", "Cook this", "pick_recipe", {"recipe_id": _bind("/selected")})]
-    title = "What would you like to cook?"
+    title, craving = "What would you like to cook?", screen.get("craving", "")
     if screen.get("missed"):
-        title = "I couldn't find that. How about one of these?"
+        title = f"I couldn't find “{craving}”. How about one of these?"
+    elif craving:
+        title = f"Here's what fits “{craving}”"
     return title, main, buttons, data
 
 

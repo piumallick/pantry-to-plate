@@ -12,6 +12,18 @@ from pantry_agent.core.explain import template
 from pantry_agent.core.model import ParsedItem, ParsedMessage
 
 
+def _named_dish(text: str) -> str:
+    """The dish in "I want to cook X" or "a recipe for X"; empty if none is named."""
+    found = re.search(
+        r"\b(?:cook|make|bake|recipe for)\b\s+(?:(?:a|an|some|the)\s+)?"
+        r"(.+?)(?: in \d+| for \w+| tonight| today|[.?!,]|$)",
+        text,
+    )
+    dish = found[1].strip() if found else ""
+    vague = r"(in|with|for|tonight|today|dinner|lunch|me|it|now|under|something)\b"
+    return "" if re.match(vague, dish) else dish
+
+
 class ScriptedModel:
     def identify(self, image: bytes, known_names: list[str]) -> list[str]:
         return ["chicken thighs", "garlic"]  # it can't see; fixed answer for local work
@@ -33,9 +45,9 @@ class ScriptedModel:
             parts = re.split(r",|\band\b|[.;?!]", listing.group(1))
             items = tuple(i for p in parts if (i := self._item(p, known_names)))
             return ParsedMessage(intent="pantry", items=items, max_time_min=max_time)
-        if re.search(r"\b(cook|recipe|recipes|dinner|make)\b", lowered):
+        if re.search(r"\b(cook|recipe|recipes|dinner|make|bake)\b", lowered):
             wanted = re.search(r"something (.+?)(?: in \d+| for \w+|[.?!,]|$)", lowered)
-            craving = wanted[1] if wanted else ""
+            craving = wanted[1] if wanted else _named_dish(lowered)
             return ParsedMessage(intent="recipes", max_time_min=max_time, craving=craving)
         return ParsedMessage(intent="other")
 

@@ -27,7 +27,8 @@ items: only things they say they HAVE (not things they lack or want to buy).
 unit: one of g, kg, oz, lb, ml, l, tsp, tbsp, cup, each, or "" if none was given.
 name: if it matches a known ingredient, copy that name exactly; otherwise keep the
 user's own word. Never swap in a different ingredient.
-craving: a few words for the kind of dish they want ("spicy noodles", "comfort food"),
+craving: the dish they name ("pineapple upside down cake"), or a few words for the kind
+of dish they want ("spicy noodles", "comfort food"),
 or "" if they didn't say. Leave out ingredients they merely have, and anything personal.
 Known ingredients: {names}
 

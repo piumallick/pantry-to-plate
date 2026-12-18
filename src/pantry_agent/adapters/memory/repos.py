@@ -65,12 +65,14 @@ class KeywordSearch:
     """Stand-in for search by meaning: counts shared words."""
 
     def search(self, text, limit):
-        words = set(text.lower().split())
+        words = set(text.lower().replace("-", " ").split()) - {"a", "and", "some", "the", "with"}
         scored = []
         for recipe in data.RECIPES:
             names = [i.ingredient_id.split(":")[-1] for i in recipe.ingredients]
             document = " ".join([recipe.title, *names]).lower().replace("_", " ")
-            if score := len(words & set(document.split())):
+            score = len(words & set(document.replace("-", " ").split()))
+            # Most of the words must fit, or "chocolate cake" would find any cake.
+            if score * 2 > len(words):
                 scored.append((-score, recipe.id))
         return [recipe_id for _, recipe_id in sorted(scored)][:limit]
 

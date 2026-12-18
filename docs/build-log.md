@@ -438,3 +438,11 @@ Demo use: a retailer would supply its own photography.
 
 All five cropped to a close-up with the food filling the frame, at 800 by 500, with the same
 slight color boost on screen. Credits state the changes. Lighting still differs between photos.
+
+## Step 18: asking for a dish by name
+
+A named dish was ignored by the local stand-in, and the cake asked for wasn't in the sample
+data. Both fixed; the screen now says what it matched or couldn't find. The cake has no photo.
+
+**Still not built:** the "curated + LLM fallback" choice made at the start, where the model
+writes a recipe we don't hold.
