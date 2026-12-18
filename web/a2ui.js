@@ -5,6 +5,15 @@ import { COMPONENTS } from "./components.js";
 
 const keys = (path) => path.slice(1).split("/").map((k) => k.replace(/~1/g, "/").replace(/~0/g, "~"));
 
+// The catalogs this renderer can draw, sent to the server with every message.
+export const CATALOGS = [
+  "https://pantry-agent.example/a2ui/v1.0/catalog.json",
+  "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+];
+
+// An error in the shape of an A2UI "error" message.
+const failure = (code, message, path) => Object.assign(new Error(message), { code, path });
+
 function makeModel(data) {
   const listeners = [];
   const model = {
@@ -36,7 +45,9 @@ export function renderSurface(surface, onAction) {
 
   function render(id) {
     const node = byId.get(id);
-    if (!node) throw new Error(`missing component ${id}`);
+    if (!node) throw failure("VALIDATION_FAILED", `missing component ${id}`, "/components");
+    const catalog = node["@catalogId"] ?? surface.catalogId;
+    if (!CATALOGS.includes(catalog)) throw failure("CATALOG_NOT_FOUND", `unknown catalog ${catalog}`);
     if (node.component === "Column")
       return h("div", { class: id === "root" ? "surface" : "column" }, node.children.map(render));
     if (node.component === "Text") {
@@ -45,7 +56,10 @@ export function renderSurface(surface, onAction) {
     }
     if (node.component === "Button") return button(node);
     const draw = COMPONENTS[node.component];
-    if (!draw) throw new Error(`unknown component ${node.component}`);
+    if (!draw) {
+      const path = `/components/${surface.components.indexOf(node)}/component`;
+      throw failure("VALIDATION_FAILED", `unknown component ${node.component}`, path);
+    }
     return draw(node, model);
   }
 

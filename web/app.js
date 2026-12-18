@@ -1,5 +1,5 @@
 import { h } from "./dom.js";
-import { renderSurface } from "./a2ui.js";
+import { CATALOGS, renderSurface } from "./a2ui.js";
 import { route } from "./components.js";
 
 // A host app overrides these: its own API address, login token and user location.
@@ -104,6 +104,27 @@ async function* events(response) {
   }
 }
 
+async function post(path, body) {
+  const token = await config.getToken();
+  return fetch(`${config.apiBase}/conversations/${thread}/${path}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "A2UI-Renderer-Capabilities": JSON.stringify({ "1.0": { supportedCatalogIds: CATALOGS } }),
+      ...(token && { Authorization: `Bearer ${token}` }),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+// Tells the server a screen couldn't be drawn. The user already has the text version.
+function report(surfaceId, error) {
+  const { code = "VALIDATION_FAILED", path = "/components", message } = error;
+  const detail = { code, surfaceId, message: String(message).slice(0, 200) };
+  if (code === "VALIDATION_FAILED") detail.path = path;
+  post("actions", { version: "1.0", error: detail }).catch(() => {});
+}
+
 // Sends one turn and draws the answer. Returns what happened, or null if it failed.
 async function turn(path, body) {
   busy = true;
@@ -113,12 +134,7 @@ async function turn(path, body) {
   const waiting = add(bubble("agent waiting", h("span", { class: "dots" }, h("i"), h("i"), h("i")), h("span", {}, "Sending...")));
   const result = { surface: null, text: "" };
   try {
-    const token = await config.getToken();
-    const response = await fetch(`${config.apiBase}/conversations/${thread}/${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
-      body: JSON.stringify(body),
-    });
+    const response = await post(path, body);
     if (!response.ok) {
       const why = { 429: "Too many messages. Wait a minute.", 409: "Still working on your last message. Try again in a moment." };
       throw new Error(why[response.status] ?? `The server refused that (${response.status}).`);
@@ -161,6 +177,7 @@ function show({ surface, text }, previous, path) {
   } catch (error) {
     console.error(error);
     add(bubble("agent", text));  // the server's plain-text version of the screen
+    report(surface.surfaceId, error);
   }
 }
 

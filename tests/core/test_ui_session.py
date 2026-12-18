@@ -277,3 +277,10 @@ def test_a_named_dish_is_the_one_shown():
 def test_a_dish_we_lack_is_admitted_not_swapped(dish):
     app = App().say(f"I want to make {dish}")
     assert f"couldn't find “{dish}”" in json.dumps(app.surface, ensure_ascii=False)
+
+
+def test_a_finished_order_does_not_carry_its_recipe_forward():
+    app = to_cart(App())
+    app.press("confirm_order")
+    app.say("I have rice").press("confirm_pantry")
+    assert app.kind == "RecipeCardList"

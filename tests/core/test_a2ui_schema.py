@@ -78,3 +78,36 @@ def test_the_check_catches_mistakes(a2ui_messages, name):
 def test_a_malformed_action_is_caught():
     with pytest.raises(ValidationError):
         check_client_message({"version": "1.0", "action": {"name": "x", "surfaceId": "s"}})
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        {"code": "VALIDATION_FAILED", "path": "/components/0", "message": "bad"},
+        {"code": "CATALOG_NOT_FOUND", "message": "no such catalog"},
+    ],
+)
+def test_a_renderer_error_gets_the_text_version_and_keeps_the_screen(error, caplog):
+    app = App().say("I have garlic")
+    screen = app.surface
+    report = {"version": "1.0", "error": error | {"surfaceId": screen["surfaceId"]}}
+    check_client_message(report)
+    turn = app.session.send_action("t", "c1", report)
+    assert "Here it is as text" in turn.text and "garlic" in turn.text
+    assert error["code"] in caplog.text
+    app.press("confirm_pantry")  # still answerable
+    assert app.kind == "RecipeCardList"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        {"code": "VALIDATION_FAILED", "surfaceId": "s", "message": "no path"},
+        {"code": "X", "message": "no target"},
+    ],
+)
+def test_a_malformed_error_report_is_refused_by_us_and_by_the_schema(error):
+    with pytest.raises(ValidationError):
+        check_client_message({"version": "1.0", "error": error})
+    turn = App().session.send_action("t", "c1", {"version": "1.0", "error": error})
+    assert "couldn't read" in turn.text

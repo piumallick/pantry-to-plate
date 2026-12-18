@@ -506,3 +506,18 @@ Deliberately broken messages are rejected. Needs `jsonschema` (dev dependency).
 
 **Not covered:** rendering in an official A2UI renderer; capability negotiation and renderer
 `error` messages, which we don't implement.
+
+## Step 24: renderer errors, catalog negotiation, and a fresh start after finishing
+
+- **Fix:** once nothing is waiting for an answer, the next message no longer re-checks the
+  previous recipe.
+- **Negotiation:** `GET /api/v1/capabilities`; renderers send the `A2UI-Renderer-Capabilities`
+  header. Without one of our catalogs they get text only. A missing header means "both".
+  Inline catalogs aren't accepted.
+- **Errors:** the actions route takes A2UI `error` messages, logs them, and answers with the
+  screen as text. The conversation stays paused. The web client reports screens it can't draw.
+
+**Limits:** a text-only client can't answer the buttons, so it can't finish a flow. Renderer
+function calls aren't supported (we offer none). No official renderer has been tried: the
+published Angular, Lit and React packages stop at A2UI 0.9, and `@a2ui/web_core` (which has 1.0
+message processing, not drawing) needs Node.

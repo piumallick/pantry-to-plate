@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
@@ -10,12 +11,14 @@ from datetime import datetime
 from typing import Any, Literal
 
 from langgraph.types import Command
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from pantry_agent.core.images import strip_jpeg_metadata
 from pantry_agent.core.model import ModelClient, ModelError
 from pantry_agent.core.ports import ConversationIndex, GeoPoint, Ports, TurnLock
 from pantry_agent.core.ui.composers import compose, fallback_text
+
+log = logging.getLogger(__name__)
 
 
 class _Action(BaseModel):
@@ -29,6 +32,34 @@ class _Action(BaseModel):
 class _ClientMessage(BaseModel):
     version: Literal["1.0"]
     action: _Action
+
+
+# Codes that point at a place in a message we sent.
+_PLACED_ERRORS = {"VALIDATION_FAILED", "UNALLOWED_PARENT", "UNALLOWED_CHILD"}
+
+
+class _Error(BaseModel):
+    code: str = Field(min_length=1, max_length=64)
+    message: str = Field(max_length=2000)
+    surfaceId: str | None = Field(default=None, max_length=200)
+    functionCallId: str | None = Field(default=None, max_length=200)
+    path: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def _shape(self):
+        if self.code in _PLACED_ERRORS:
+            if self.surfaceId is None or self.path is None:
+                raise ValueError("needs surfaceId and path")
+        elif (self.surfaceId is None) == (self.functionCallId is None):
+            raise ValueError("needs exactly one of surfaceId and functionCallId")
+        return self
+
+
+class _ClientError(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: Literal["1.0"]
+    error: _Error
 
 
 @dataclass(frozen=True)
@@ -45,6 +76,9 @@ def _rows(context: dict, key: str) -> list[dict]:
 def _ticked(context: dict, key: str, flag: str) -> list:
     return [r.get("ingredient_id") for r in _rows(context, key) if r.get(flag) is True]
 
+
+# Nothing is waiting for an answer, so whatever was being cooked is finished with.
+_FRESH = {"recipe_id": None, "side_ids": [], "swapped": [], "confirmed": [], "denied": []}
 
 # (screen, button) -> the answer the graph expects. Anything else is ignored.
 _ANSWERS = {
@@ -190,7 +224,7 @@ class AgentSession:
         # Conversations are stored, so keep only about 100 m of precision.
         coarse = {"lat": round(location.lat, 3), "lon": round(location.lon, 3)}
         start = {"customer_ref": customer_ref, "location": coarse, "message": text}
-        return self._run(start, config)
+        return self._run(_FRESH | start, config)
 
     def send_photo(
         self, thread_id: str, customer_ref: str, location: GeoPoint, photo: bytes
@@ -230,7 +264,7 @@ class AgentSession:
         else:
             coarse = {"lat": round(location.lat, 3), "lon": round(location.lon, 3)}
             start = {"customer_ref": customer_ref, "location": coarse, "message": ""}
-            value = start | {"photo_names": seen}
+            value = _FRESH | start | {"photo_names": seen}
         yield from self._run(value, config)
 
     def stream_action(self, thread_id: str, customer_ref: str, message: dict) -> Iterator[dict]:
@@ -240,6 +274,8 @@ class AgentSession:
 
     def _action(self, thread_id: str, customer_ref: str, message: dict) -> Iterator[dict]:
         config, pending = self._open(thread_id, customer_ref)
+        if "error" in message:
+            return _renderer_error(message, pending)
         try:
             action = _ClientMessage.model_validate(message).action
         except ValidationError:
@@ -275,6 +311,30 @@ class AgentSession:
             yield {"type": "text", "text": fallback_text(pending.value)}
         else:
             yield {"type": "text", "text": state.values.get("reply", "")}
+
+
+def _renderer_error(message: dict, pending: Any) -> Iterator[dict]:
+    """The renderer couldn't use something we sent. Record it and offer the text version.
+
+    The conversation stays paused where it was.
+    """
+    try:
+        error = _ClientError.model_validate(message).error
+    except ValidationError:
+        return _say("Sorry, I couldn't read that.")
+    # %r keeps anything the client wrote on one log line.
+    log.warning(
+        "renderer error %r surface=%r path=%r: %r",
+        error.code,
+        error.surfaceId,
+        error.path,
+        error.message[:200],
+    )
+    if not pending or error.surfaceId != _surface_id(pending):
+        return _say("")
+    return _say(
+        "That screen couldn't be shown. Here it is as text:\n" + fallback_text(pending.value)
+    )
 
 
 def _say(text: str) -> Iterator[dict]:

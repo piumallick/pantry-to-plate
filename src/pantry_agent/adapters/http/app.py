@@ -4,6 +4,12 @@
     POST /api/v1/conversations/{id}/actions    an A2UI 1.0 client "action" message
     POST /api/v1/conversations/{id}/photos     {"image": base64 JPEG, "location": {...}}
     DELETE /api/v1/customer                    delete the customer's stored data
+    GET  /api/v1/capabilities                  A2UI agent capabilities
+
+A renderer says which catalogs it can draw in the A2UI-Renderer-Capabilities header
+(A2UI's renderer_capabilities object as JSON). If it lacks one we use, the answer
+is text only. Without the header, both are assumed (this transport's own rule).
+The actions route also takes A2UI "error" messages.
 
 Trust: the server never sees customer logins. The edge (API Management) checks
 the login, then sets X-Customer-Ref, replacing anything the client sent, and
@@ -28,10 +34,44 @@ from pydantic import BaseModel, Field
 from pantry_agent.core.images import MAX_PHOTO_BYTES, BadPhotoError
 from pantry_agent.core.ports import GeoPoint
 from pantry_agent.core.session import AgentSession, BusyError
+from pantry_agent.core.ui.composers import BASIC_CATALOG_ID, CATALOG_ID
 
 log = logging.getLogger(__name__)
 
 ThreadId = Path(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+
+
+OUR_CATALOGS = [CATALOG_ID, BASIC_CATALOG_ID]
+
+
+class _Catalogs(BaseModel):
+    supportedCatalogIds: list[str]
+
+
+class _Capabilities(BaseModel):
+    v1_0: _Catalogs | None = Field(default=None, alias="1.0")
+
+
+def can_draw(a2ui_renderer_capabilities: str | None = Header(default=None)) -> bool:
+    if a2ui_renderer_capabilities is None:
+        return True
+    try:
+        offered = _Capabilities.model_validate_json(a2ui_renderer_capabilities)
+    except ValueError:
+        raise HTTPException(400, "unreadable A2UI renderer capabilities") from None
+    return bool(offered.v1_0) and set(OUR_CATALOGS) <= set(offered.v1_0.supportedCatalogIds)
+
+
+def _text_only(events: Iterator[dict]) -> Iterator[dict]:
+    drawn = False
+    for event in events:
+        if event["type"] == "a2ui":
+            drawn = True
+        elif event["type"] == "text" and drawn:
+            note = "\n(This app can't show the buttons needed to carry on from here.)"
+            yield {"type": "text", "text": event["text"] + note}
+        else:
+            yield event
 
 
 class Message(BaseModel):
@@ -62,7 +102,7 @@ def create_app(session: AgentSession, edge_key: str) -> FastAPI:
             raise HTTPException(401, "no customer")
         return x_customer_ref
 
-    def respond(start) -> StreamingResponse:
+    def respond(start, draw: bool) -> StreamingResponse:
         try:
             events = start()
             first = next(events)  # refusals surface here, while we can still set a status
@@ -71,6 +111,8 @@ def create_app(session: AgentSession, edge_key: str) -> FastAPI:
         except BusyError:
             raise HTTPException(409, "still working on your last message") from None
         events = chain([first], events)
+        if not draw:
+            events = _text_only(events)
         return StreamingResponse(
             _sse(events),
             media_type="text/event-stream",
@@ -82,25 +124,38 @@ def create_app(session: AgentSession, edge_key: str) -> FastAPI:
     def healthz() -> dict:
         return {"ok": True}
 
+    @app.get("/api/v1/capabilities")
+    def capabilities(who: str = Depends(customer)) -> dict:
+        return {"1.0": {"supportedCatalogIds": OUR_CATALOGS, "acceptsInlineCatalogs": False}}
+
     @app.post("/api/v1/conversations/{thread_id}/messages")
     def messages(
-        body: Message, thread_id: str = ThreadId, who: str = Depends(customer)
+        body: Message,
+        thread_id: str = ThreadId,
+        who: str = Depends(customer),
+        draw: bool = Depends(can_draw),
     ) -> StreamingResponse:
-        return respond(lambda: session.stream_text(thread_id, who, body.location, body.text))
+        return respond(lambda: session.stream_text(thread_id, who, body.location, body.text), draw)
 
     @app.post("/api/v1/conversations/{thread_id}/actions")
     def actions(
-        body: dict, thread_id: str = ThreadId, who: str = Depends(customer)
+        body: dict,
+        thread_id: str = ThreadId,
+        who: str = Depends(customer),
+        draw: bool = Depends(can_draw),
     ) -> StreamingResponse:
-        return respond(lambda: session.stream_action(thread_id, who, body))
+        return respond(lambda: session.stream_action(thread_id, who, body), draw)
 
     @app.post("/api/v1/conversations/{thread_id}/photos")
     def photos(
-        body: Photo, thread_id: str = ThreadId, who: str = Depends(customer)
+        body: Photo,
+        thread_id: str = ThreadId,
+        who: str = Depends(customer),
+        draw: bool = Depends(can_draw),
     ) -> StreamingResponse:
         try:
             data = base64.b64decode(body.image, validate=True)
-            return respond(lambda: session.stream_photo(thread_id, who, body.location, data))
+            return respond(lambda: session.stream_photo(thread_id, who, body.location, data), draw)
         except (binascii.Error, BadPhotoError):
             raise HTTPException(400, "send a JPEG photo under 4 MB") from None
 

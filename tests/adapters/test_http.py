@@ -116,3 +116,27 @@ def test_a_customer_can_delete_their_data(client):
     events(say(client, "I have garlic"))
     assert client.delete("/api/v1/customer", headers=headers()).status_code == 204
     assert client.delete("/api/v1/customer").status_code == 401
+
+
+def say_with(client, capabilities):
+    return client.post(
+        "/api/v1/conversations/thread-0001/messages",
+        json={"text": "I have garlic", "location": HOME},
+        headers=headers() | {"A2UI-Renderer-Capabilities": capabilities},
+    )
+
+
+def test_screens_are_sent_only_to_a_renderer_with_our_catalogs(client):
+    offered = client.get("/api/v1/capabilities", headers=headers()).json()["1.0"]
+    ids = offered["supportedCatalogIds"]
+    for catalogs, drawn in [(ids, True), (ids[1:], False), ([], False)]:
+        client.delete("/api/v1/customer", headers=headers())
+        got = events(say_with(client, json.dumps({"1.0": {"supportedCatalogIds": catalogs}})))
+        assert ("a2ui" in [e["type"] for e in got]) is drawn
+        (text,) = [e["text"] for e in got if e["type"] == "text"]
+        assert ("can't show the buttons" in text) is not drawn
+    assert "a2ui" not in [e["type"] for e in events(say_with(client, "{}"))]
+
+
+def test_unreadable_capabilities_are_refused(client):
+    assert say_with(client, "not json").status_code == 400
