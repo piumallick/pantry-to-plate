@@ -2,6 +2,7 @@
 
     POST /api/v1/conversations/{id}/messages   {"text": ..., "location": {"lat", "lon"}}
     POST /api/v1/conversations/{id}/actions    an A2UI 1.0 client "action" message
+    POST /api/v1/conversations/{id}/photos     {"image": base64 JPEG, "location": {...}}
 
 Trust: the server never sees customer logins. The edge (API Management) checks
 the login, then sets X-Customer-Ref, replacing anything the client sent, and
@@ -10,15 +11,19 @@ proves it is the edge with X-Edge-Key. Both headers are required.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hmac
 import json
 import logging
 from collections.abc import Iterator
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Path
-from fastapi.responses import StreamingResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from pantry_agent.core.images import MAX_PHOTO_BYTES, BadPhotoError
 from pantry_agent.core.ports import GeoPoint
 from pantry_agent.core.session import AgentSession
 
@@ -32,10 +37,19 @@ class Message(BaseModel):
     location: GeoPoint
 
 
+class Photo(BaseModel):
+    image: str = Field(min_length=4, max_length=MAX_PHOTO_BYTES * 4 // 3 + 4)  # base64 JPEG
+    location: GeoPoint
+
+
 def create_app(session: AgentSession, edge_key: str) -> FastAPI:
     if len(edge_key) < 16:
         raise ValueError("edge key is missing or too short")
     app = FastAPI(title="Pantry agent", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.exception_handler(RequestValidationError)
+    def invalid(request, error) -> JSONResponse:
+        return JSONResponse({"detail": "invalid request"}, status_code=422)
 
     def customer(
         x_edge_key: str = Header(default=""), x_customer_ref: str = Header(default="")
@@ -73,6 +87,16 @@ def create_app(session: AgentSession, edge_key: str) -> FastAPI:
         body: dict, thread_id: str = ThreadId, who: str = Depends(customer)
     ) -> StreamingResponse:
         return respond(lambda: session.stream_action(thread_id, who, body))
+
+    @app.post("/api/v1/conversations/{thread_id}/photos")
+    def photos(
+        body: Photo, thread_id: str = ThreadId, who: str = Depends(customer)
+    ) -> StreamingResponse:
+        try:
+            data = base64.b64decode(body.image, validate=True)
+            return respond(lambda: session.stream_photo(thread_id, who, body.location, data))
+        except (binascii.Error, BadPhotoError):
+            raise HTTPException(400, "send a JPEG photo under 4 MB") from None
 
     return app
 

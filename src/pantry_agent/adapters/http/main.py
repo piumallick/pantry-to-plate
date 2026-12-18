@@ -12,6 +12,7 @@ on stand-ins.
     PANTRY_MAPS_KEY            Azure Maps subscription key
     PANTRY_LAKEBASE_ENDPOINT   projects/<id>/branches/<id>/endpoints/<id>
     PANTRY_GATEWAY_URL, _TOKEN, PANTRY_MODEL_FAST, PANTRY_MODEL_REASONING
+    PANTRY_MODEL_VISION        optional: model for photos (default: the reasoning model)
     PANTRY_SEARCH_INDEX        optional: AI Search index for recipes (catalog.schema.name)
 """
 
@@ -87,7 +88,9 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
         model = ScriptedModel()
 
     deps = Deps(ports, model, MemoryOrderGateway(), Confirmations(secret, used_tokens))
-    return create_app(AgentSession(build_graph(deps, saver)), edge_key)
+    known = [i.name for i in ports.catalog.ontology().values()]
+    session = AgentSession(build_graph(deps, saver), model, known)
+    return create_app(session, edge_key)
 
 
 def main() -> None:

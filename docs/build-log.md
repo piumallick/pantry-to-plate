@@ -349,3 +349,19 @@ formerly Vector Search), `deploy/databricks/recipe_index.py`, a keyword stand-in
 
 **Also:** API Management now returns 502 if it can't get a Databricks token.
 **Still open:** no timeout of our own on search calls; the index is refreshed by hand.
+
+## Step 11: pantry from a photo
+
+**Built:** `POST /api/v1/conversations/{id}/photos`, `core/images.py`, a photo prompt, an optional
+vision model. **Tested against fakes only; no real model has seen a photo.**
+
+| Rule | Why |
+|---|---|
+| The photo is never stored; only names seen enter the conversation | Kitchen photos are personal. |
+| EXIF, comments and trailing data are removed first | They can hold the user's location. |
+| JPEG only, 4 MB | One format to clean; the app converts and shrinks. |
+| The user confirms the list and types amounts | A model can't judge quantity, and can be wrong. |
+| Seen names go through the same ingredient list | Text in a photo can't become an action. |
+
+**Still open:** an item confirmed without an amount replaces the saved one, as in chat. Removing
+EXIF also removes the rotation flag. Loyalty history and saved lists are not built.

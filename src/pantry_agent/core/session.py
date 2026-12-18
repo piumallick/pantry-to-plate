@@ -10,6 +10,8 @@ from typing import Any, Literal
 from langgraph.types import Command
 from pydantic import BaseModel, ValidationError
 
+from pantry_agent.core.images import strip_jpeg_metadata
+from pantry_agent.core.model import ModelClient, ModelError
 from pantry_agent.core.ports import GeoPoint
 from pantry_agent.core.ui.composers import compose, fallback_text
 
@@ -81,8 +83,13 @@ class AgentSession:
     answer with an error status.
     """
 
-    def __init__(self, graph: Any) -> None:
+    def __init__(
+        self, graph: Any, model: ModelClient | None = None, known_names: list[str] | None = None
+    ) -> None:
+        """model and known_names are only needed for photos."""
         self._graph = graph
+        self._model = model
+        self._known_names = known_names or []
 
     def send_text(self, thread_id: str, customer_ref: str, location: GeoPoint, text: str) -> Turn:
         return _collect(self.stream_text(thread_id, customer_ref, location, text))
@@ -100,6 +107,40 @@ class AgentSession:
         coarse = {"lat": round(location.lat, 3), "lon": round(location.lon, 3)}
         start = {"customer_ref": customer_ref, "location": coarse, "message": text}
         return self._run(start, config)
+
+    def send_photo(
+        self, thread_id: str, customer_ref: str, location: GeoPoint, photo: bytes
+    ) -> Turn:
+        return _collect(self.stream_photo(thread_id, customer_ref, location, photo))
+
+    def stream_photo(
+        self, thread_id: str, customer_ref: str, location: GeoPoint, photo: bytes
+    ) -> Iterator[dict]:
+        """The photo is read here and dropped: only the names seen enter the conversation."""
+        config, pending = self._open(thread_id, customer_ref)
+        clean = strip_jpeg_metadata(photo)  # raises before anything is streamed
+        return self._look(clean, customer_ref, location, config, pending)
+
+    def _look(self, photo, customer_ref, location, config, pending) -> Iterator[dict]:
+        if self._model is None:
+            yield from _say("Photos aren't available right now. Please type what you have.")
+            return
+        yield {"type": "progress", "text": "Looking at your photo..."}
+        try:
+            seen = self._model.identify(photo, self._known_names)
+        except ModelError:
+            yield from _say("I couldn't read that photo just now. Please try again.")
+            return
+        if not seen:
+            yield from _say("I couldn't spot any food in that photo.")
+            return
+        if pending:
+            value = Command(resume={"photo_names": seen})
+        else:
+            coarse = {"lat": round(location.lat, 3), "lon": round(location.lon, 3)}
+            start = {"customer_ref": customer_ref, "location": coarse, "message": ""}
+            value = start | {"photo_names": seen}
+        yield from self._run(value, config)
 
     def stream_action(self, thread_id: str, customer_ref: str, message: dict) -> Iterator[dict]:
         config, pending = self._open(thread_id, customer_ref)

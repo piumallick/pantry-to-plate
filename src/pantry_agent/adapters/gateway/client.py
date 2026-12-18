@@ -11,6 +11,7 @@ configuration, so switching models needs no code change.
 
 from __future__ import annotations
 
+import base64
 import os
 from collections.abc import Mapping
 
@@ -49,18 +50,24 @@ class GatewayChat:
         missing = [n for n in names if not env.get(n)]
         if missing:
             raise ModelError(f"Set these first: {', '.join(missing)}")
-        return cls(
-            env["PANTRY_GATEWAY_URL"],
-            env["PANTRY_GATEWAY_TOKEN"],
-            {t: env[f"PANTRY_MODEL_{t.upper()}"] for t in _TIERS},
-        )
+        models = {t: env[f"PANTRY_MODEL_{t.upper()}"] for t in _TIERS}
+        # Optional: without it, photos go to the reasoning model.
+        models["vision"] = env.get("PANTRY_MODEL_VISION") or models["reasoning"]
+        return cls(env["PANTRY_GATEWAY_URL"], env["PANTRY_GATEWAY_TOKEN"], models)
 
-    def complete(self, tier: str, system: str, user: str) -> str:
+    def complete(self, tier: str, system: str, user: str, image: bytes | None = None) -> str:
+        content: str | list = user
+        if image is not None:
+            url = "data:image/jpeg;base64," + base64.b64encode(image).decode()
+            content = [
+                {"type": "text", "text": user},
+                {"type": "image_url", "image_url": {"url": url}},
+            ]
         body = {
             "model": self._models[tier],
             "messages": [
                 {"role": "system", "content": system},
-                {"role": "user", "content": user},
+                {"role": "user", "content": content},
             ],
             "max_tokens": 1000,
         }

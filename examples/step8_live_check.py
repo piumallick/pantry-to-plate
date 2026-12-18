@@ -5,10 +5,12 @@ set -a && source .env && set +a
 """
 
 import sys
+from pathlib import Path
 
 from pantry_agent.adapters.gateway.client import GatewayChat
 from pantry_agent.adapters.memory.repos import sample_ports
 from pantry_agent.core.explain import facts_for, is_faithful
+from pantry_agent.core.images import strip_jpeg_metadata
 from pantry_agent.core.llm_model import LLMModel
 from pantry_agent.core.model import ModelError
 
@@ -49,6 +51,11 @@ def main() -> None:
             print(f"{'PASS' if ok else 'FAIL'}  {text!r} -> {parsed.intent} {sorted(got)}")
         explanation = model.explain(facts_for([OPTION]))
         print(f"\nExplanation: {explanation}")
+        craving = model.parse_message("what can I cook? something creamy", names).craving
+        print(f"Picked up what was fancied: {craving!r}")
+        if len(sys.argv) > 1:  # optional: path to a JPEG of some food
+            photo = strip_jpeg_metadata(Path(sys.argv[1]).read_bytes())
+            print(f"Seen in the photo: {model.identify(photo, names)}")
         print("Passes the check:", is_faithful(explanation, facts_for([OPTION]), []))
         print(f"\n{passed}/{len(CASES)} messages understood")
     except ModelError as error:

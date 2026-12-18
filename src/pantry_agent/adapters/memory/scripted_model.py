@@ -13,6 +13,9 @@ from pantry_agent.core.model import ParsedItem, ParsedMessage
 
 
 class ScriptedModel:
+    def identify(self, image: bytes, known_names: list[str]) -> list[str]:
+        return ["chicken thighs", "garlic"]  # it can't see; fixed answer for local work
+
     def explain(self, facts: dict) -> str:
         return template(facts)
 

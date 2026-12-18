@@ -1,7 +1,8 @@
 <!--
   Azure API Management policy for the agent API. NOT YET TRIED ON A REAL INSTANCE.
 
-  Expose only the two POST operations under /v1/conversations/ in APIM.
+  Expose only the three POST operations under /v1/conversations/ in APIM
+  (messages, actions, photos).
   Named values to create (mark the secrets as secret):
     pantry-openid-config   the retailer login's OpenID configuration URL
     pantry-audience        the audience its tokens carry

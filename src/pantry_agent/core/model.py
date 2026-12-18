@@ -35,11 +35,14 @@ class ModelError(RuntimeError):
 
 
 class ChatClient(Protocol):
-    def complete(self, tier: str, system: str, user: str) -> str:
-        """tier: "fast" or "reasoning"."""
+    def complete(self, tier: str, system: str, user: str, image: bytes | None = None) -> str:
+        """tier: "fast", "reasoning" or "vision". image: a JPEG."""
         ...
 
 
 class ModelClient(Protocol):
     def parse_message(self, text: str, known_names: list[str]) -> ParsedMessage: ...
     def explain(self, facts: dict) -> str: ...
+    def identify(self, image: bytes, known_names: list[str]) -> list[str]:
+        """Names of the food seen in a JPEG photo."""
+        ...

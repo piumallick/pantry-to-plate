@@ -31,6 +31,10 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]" && .venv/bin/pytest
 set -a && source .env && set +a && .venv/bin/python examples/step8_live_check.py
 ```
 
+- [ ] Photo check: add a JPEG of some food to the command, for example
+      `.venv/bin/python examples/step8_live_check.py ~/Pictures/fridge.jpg`. If the reasoning model
+      can't read images, set `PANTRY_MODEL_VISION`
+
 **Check:** most messages show PASS and the explanation "Passes the check: True". Note any FAIL
 and the model used.
 
@@ -133,8 +137,8 @@ failed" warning. The package calls, the table property and the permissions are u
 - [ ] Create a service principal for it, give it **CAN USE** on the app, and nobody else beyond
       your testers
 - [ ] Create the named values listed at the top of `edge/apim-policy.xml`
-- [ ] Add an API with the two POST operations `/v1/conversations/{id}/messages` and
-      `/v1/conversations/{id}/actions`; apply the policy
+- [ ] Add an API with the three POST operations `messages`, `actions` and `photos`
+      under `/v1/conversations/{id}/`; apply the policy
 - [ ] Keep request and response body logging off for this API
 
 **Checks**

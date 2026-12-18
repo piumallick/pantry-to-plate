@@ -62,6 +62,8 @@ class State(TypedDict, total=False):
     parsed_items: list[dict]
     max_time_min: int | None
     craving: str
+    photo_names: list[str]
+    from_photo: bool
     craving_missed: bool
     recipes: list[dict]
     recipe_id: str | None
@@ -99,11 +101,25 @@ def build_graph(deps: Deps, checkpointer: Any):
 
     def typed(answer: Any) -> Command | None:
         """If the user typed something instead of pressing a button, go re-read it."""
+        if isinstance(answer, dict) and "photo_names" in answer:
+            seen = {"message": "", "photo_names": answer["photo_names"]}
+            return Command(goto="understand", update=seen)
         if isinstance(answer, dict) and "text" in answer:
             return Command(goto="understand", update={"message": str(answer["text"])})
         return None
 
     def understand(state: State) -> Command:
+        if seen := state.get("photo_names"):
+            known, rows = names(), {}
+            for name in seen:  # one row per ingredient, however often it was named
+                rows.setdefault(known.get(name.lower(), name), {"name": name})
+            update = {
+                "parsed_items": list(rows.values()),
+                "photo_names": [],
+                "from_photo": True,
+                "reply": "",
+            }
+            return Command(goto="confirm_pantry", update=update)
         try:
             parsed = deps.model.parse_message(state["message"], list(names()))
         except ModelError:
@@ -112,6 +128,7 @@ def build_graph(deps: Deps, checkpointer: Any):
         update: dict = {
             "max_time_min": parsed.max_time_min,
             "craving": parsed.craving,
+            "from_photo": False,
             "reply": "",
         }
         if parsed.intent == "pantry" and parsed.items:
@@ -144,7 +161,8 @@ def build_graph(deps: Deps, checkpointer: Any):
             return command
 
         try:  # the user may have edited amounts or unticked rows
-            saved = [_pantry_item(row) for row in answer["items"]]
+            source = PantrySource.PHOTO if state.get("from_photo") else PantrySource.CHAT
+            saved = [_pantry_item(row, source) for row in answer["items"]]
         except (AttributeError, KeyError, TypeError, ValueError, ValidationError):
             return Command(goto="confirm_pantry")
         ontology = ports.catalog.ontology()
@@ -411,9 +429,7 @@ def _unit(text: str) -> Unit | None:
         return None
 
 
-def _pantry_item(row: dict) -> PantryItem:
+def _pantry_item(row: dict, source: PantrySource) -> PantryItem:
     amount, unit = row.get("amount"), row.get("unit")
     quantity = Quantity(amount=amount, unit=unit) if amount is not None and unit else None
-    return PantryItem(
-        ingredient_id=row["ingredient_id"], quantity=quantity, source=PantrySource.CHAT
-    )
+    return PantryItem(ingredient_id=row["ingredient_id"], quantity=quantity, source=source)
