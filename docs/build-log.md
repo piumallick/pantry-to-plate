@@ -494,3 +494,15 @@ on each use, which suits a pilot. The deployment needs `setup()` run again for t
 "Something with butter" now finds approved recipes too: a word match on title and ingredient
 names, added to the search results. The AI Search index isn't rebuilt, so approved recipes
 are matched by words, not by meaning. Without any search set up, nothing changes.
+
+## Step 23: A2UI checked against the official 1.0 schemas
+
+All messages conform; no app code changed. `tests/conftest.py` now checks every screen any test
+produces, using copies of the published schemas in `tests/a2ui_v1_0/`.
+
+Checked: our catalog file, server messages, button messages back (also captured from the web
+client), each component against its catalog, unknown properties, child and data references.
+Deliberately broken messages are rejected. Needs `jsonschema` (dev dependency).
+
+**Not covered:** rendering in an official A2UI renderer; capability negotiation and renderer
+`error` messages, which we don't implement.
