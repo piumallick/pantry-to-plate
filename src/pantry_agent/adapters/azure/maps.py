@@ -13,7 +13,7 @@ from collections.abc import Callable, Sequence
 
 import httpx
 
-from pantry_agent.core.domain.optimizer import HOME
+from pantry_agent.core.domain.optimizer import HOME, EstimatedMinutes
 from pantry_agent.core.ports import GeoPoint, Store, TravelMode, TravelTimeProvider
 
 log = logging.getLogger(__name__)
@@ -55,6 +55,8 @@ class AzureMapsTravel:
         if len(self._cache) >= _CACHE_LIMIT:
             self._cache.clear()
         result = {**estimate, **real}  # estimate fills any pair Maps couldn't route
+        if estimate.keys() - real.keys():
+            result = EstimatedMinutes(result)
         self._cache[key] = (self._clock(), result)
         return result
 

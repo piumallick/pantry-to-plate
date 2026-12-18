@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
@@ -12,7 +14,7 @@ from pydantic import BaseModel, ValidationError
 
 from pantry_agent.core.images import strip_jpeg_metadata
 from pantry_agent.core.model import ModelClient, ModelError
-from pantry_agent.core.ports import GeoPoint
+from pantry_agent.core.ports import GeoPoint, TurnLock
 from pantry_agent.core.ui.composers import compose, fallback_text
 
 
@@ -74,6 +76,30 @@ _PROGRESS = {
 }
 
 
+class BusyError(RuntimeError):
+    """The conversation is still working on an earlier message."""
+
+
+class LocalTurnLock:
+    """For a single server. With several, use one they share."""
+
+    def __init__(self) -> None:
+        self._busy: set[str] = set()
+        self._guard = threading.Lock()
+
+    @contextmanager
+    def hold(self, thread_id: str) -> Iterator[bool]:
+        with self._guard:
+            got = thread_id not in self._busy
+            self._busy.add(thread_id)
+        try:
+            yield got
+        finally:
+            if got:
+                with self._guard:
+                    self._busy.discard(thread_id)
+
+
 class AgentSession:
     """`thread_id` names a conversation, `customer_ref` comes from the login.
 
@@ -82,17 +108,23 @@ class AgentSession:
         {"type": "text", "text": ...}       (always the last one)
     send_* collect the same events into one Turn.
 
-    Ownership is checked before a stream is returned, so a caller can still
-    answer with an error status.
+    A conversation handles one message at a time. Refusals (someone else's
+    conversation, busy, a bad photo) are raised by the first item, before
+    anything is sent, so a caller can still answer with an error status.
     """
 
     def __init__(
-        self, graph: Any, model: ModelClient | None = None, known_names: list[str] | None = None
+        self,
+        graph: Any,
+        model: ModelClient | None = None,
+        known_names: list[str] | None = None,
+        lock: TurnLock | None = None,
     ) -> None:
         """model and known_names are only needed for photos."""
         self._graph = graph
         self._model = model
         self._known_names = known_names or []
+        self._lock = lock or LocalTurnLock()
 
     def send_text(self, thread_id: str, customer_ref: str, location: GeoPoint, text: str) -> Turn:
         return _collect(self.stream_text(thread_id, customer_ref, location, text))
@@ -100,7 +132,20 @@ class AgentSession:
     def send_action(self, thread_id: str, customer_ref: str, message: dict) -> Turn:
         return _collect(self.stream_action(thread_id, customer_ref, message))
 
+    def _one_at_a_time(self, thread_id: str, start: Callable[[], Iterator[dict]]) -> Iterator[dict]:
+        with self._lock.hold(thread_id) as free:
+            if not free:
+                raise BusyError("still working on the last message")
+            yield from start()
+
     def stream_text(
+        self, thread_id: str, customer_ref: str, location: GeoPoint, text: str
+    ) -> Iterator[dict]:
+        return self._one_at_a_time(
+            thread_id, lambda: self._text(thread_id, customer_ref, location, text)
+        )
+
+    def _text(
         self, thread_id: str, customer_ref: str, location: GeoPoint, text: str
     ) -> Iterator[dict]:
         config, pending = self._open(thread_id, customer_ref)
@@ -120,6 +165,13 @@ class AgentSession:
         self, thread_id: str, customer_ref: str, location: GeoPoint, photo: bytes
     ) -> Iterator[dict]:
         """The photo is read here and dropped: only the names seen enter the conversation."""
+        return self._one_at_a_time(
+            thread_id, lambda: self._photo(thread_id, customer_ref, location, photo)
+        )
+
+    def _photo(
+        self, thread_id: str, customer_ref: str, location: GeoPoint, photo: bytes
+    ) -> Iterator[dict]:
         config, pending = self._open(thread_id, customer_ref)
         clean = strip_jpeg_metadata(photo)  # raises before anything is streamed
         return self._look(clean, customer_ref, location, config, pending)
@@ -146,6 +198,11 @@ class AgentSession:
         yield from self._run(value, config)
 
     def stream_action(self, thread_id: str, customer_ref: str, message: dict) -> Iterator[dict]:
+        return self._one_at_a_time(
+            thread_id, lambda: self._action(thread_id, customer_ref, message)
+        )
+
+    def _action(self, thread_id: str, customer_ref: str, message: dict) -> Iterator[dict]:
         config, pending = self._open(thread_id, customer_ref)
         try:
             action = _ClientMessage.model_validate(message).action

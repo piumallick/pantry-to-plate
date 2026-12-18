@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 
 from pantry_agent.core.domain.gap import GapReport, GapStatus, analyze_gap
 from pantry_agent.core.domain.ontology import Ontology, lineage
-from pantry_agent.core.domain.optimizer import TripResult, plan_trips
+from pantry_agent.core.domain.optimizer import EstimatedMinutes, TripResult, plan_trips
 from pantry_agent.core.domain.pantry import PantryItem
 from pantry_agent.core.domain.recipes import Recipe
 from pantry_agent.core.domain.recommend import (
@@ -34,6 +34,7 @@ class ShoppingPlan:
     at_home_swaps: dict[str, Substitution]
     needs: tuple[SourcedNeed, ...]
     trips: TripResult
+    times_estimated: bool = False
 
 
 class UnsafeRecipeError(ValueError):
@@ -184,11 +185,13 @@ def plan_shopping(
         )
 
     in_store = source(Channel.IN_STORE)
+    travel = ports.travel.minutes(origin, stores, profile.travel_mode)
     trips = plan_trips(
         in_store,
-        ports.travel.minutes(origin, stores, profile.travel_mode),
+        travel,
         profile.trip,
         online=ports.orders.options(stores),
         online_needs=source(Channel.ONLINE),
     )
-    return ShoppingPlan(gap, at_home, in_store, trips)
+    estimated = isinstance(travel, EstimatedMinutes)
+    return ShoppingPlan(gap, at_home, in_store, trips, estimated)

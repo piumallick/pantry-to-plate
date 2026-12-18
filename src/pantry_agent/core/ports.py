@@ -11,6 +11,7 @@ agent graph needs them.
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -138,6 +139,12 @@ class Purchase:
 class PurchaseHistory(Protocol):
     def recent(self, customer_ref: str) -> Sequence[Purchase]:
         """Food bought lately on the loyalty account, newest first."""
+        ...
+
+
+class TurnLock(Protocol):
+    def hold(self, thread_id: str) -> AbstractContextManager[bool]:
+        """Yields False, without waiting, if the conversation is already being worked on."""
         ...
 
 

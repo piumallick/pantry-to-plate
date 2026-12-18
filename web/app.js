@@ -116,7 +116,10 @@ async function turn(path, body) {
       headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
       body: JSON.stringify(body),
     });
-    if (!response.ok) throw new Error(response.status === 429 ? "Too many messages. Wait a minute." : `The server refused that (${response.status}).`);
+    if (!response.ok) {
+      const why = { 429: "Too many messages. Wait a minute.", 409: "Still working on your last message. Try again in a moment." };
+      throw new Error(why[response.status] ?? `The server refused that (${response.status}).`);
+    }
     let finished = false;
     for await (const event of events(response)) {
       if (event.type === "progress") waiting.lastChild.textContent = event.text;

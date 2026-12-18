@@ -399,3 +399,16 @@ and API Management on different addresses also need a CORS policy, not written y
 | Adding an item without an amount keeps the known amount | Fixes the loss noted in step 11. |
 
 **Still open:** a real loyalty adapter and the retailer's consent rules; perishables are not aged out.
+
+## Step 14: retention, one turn at a time, estimated times
+
+| Rule | Why |
+|---|---|
+| Conversations untouched for 30 days are deleted, checked daily by the server | They hold messages and a rough location. |
+| Saved pantry and profile are kept | They are the customer's own data. |
+| A second message during a turn gets 409 | Two turns at once could corrupt the conversation or act twice. |
+| The shared lock is a row that expires after 150 s | Holds no connection; a crash clears itself. |
+| Travel times that are guesses say "(estimated)" | A straight-line figure shouldn't look routed. |
+
+**Tested** against a local Postgres, not Lakebase. **Still open:** no way yet for a customer to
+delete their saved data on request; the model's one-line explanation doesn't say "estimated".

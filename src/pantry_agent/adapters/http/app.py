@@ -17,6 +17,7 @@ import hmac
 import json
 import logging
 from collections.abc import Iterator
+from itertools import chain
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Path
 from fastapi.exceptions import RequestValidationError
@@ -25,7 +26,7 @@ from pydantic import BaseModel, Field
 
 from pantry_agent.core.images import MAX_PHOTO_BYTES, BadPhotoError
 from pantry_agent.core.ports import GeoPoint
-from pantry_agent.core.session import AgentSession
+from pantry_agent.core.session import AgentSession, BusyError
 
 log = logging.getLogger(__name__)
 
@@ -63,8 +64,12 @@ def create_app(session: AgentSession, edge_key: str) -> FastAPI:
     def respond(start) -> StreamingResponse:
         try:
             events = start()
+            first = next(events)  # refusals surface here, while we can still set a status
         except PermissionError:
             raise HTTPException(403, "not your conversation") from None
+        except BusyError:
+            raise HTTPException(409, "still working on your last message") from None
+        events = chain([first], events)
         return StreamingResponse(
             _sse(events),
             media_type="text/event-stream",

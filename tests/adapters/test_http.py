@@ -1,9 +1,11 @@
 import json
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 from pantry_agent.adapters.http.main import build_app
+from pantry_agent.core.session import AgentSession, BusyError
 
 KEY = "local-development-key"
 HOME = {"lat": 41.88, "lon": -87.64}
@@ -97,3 +99,14 @@ def test_a_crash_mid_stream_is_reported_without_details(client, monkeypatch):
 def test_without_dev_mode_missing_settings_stop_the_start():
     with pytest.raises(RuntimeError, match="PANTRY_EDGE_KEY"):
         build_app({})
+
+
+def busy(*args):
+    raise BusyError
+    yield
+
+
+def test_a_busy_conversation_answers_409():
+    app = build_app({"PANTRY_DEV": "1"})
+    with TestClient(app) as client, patch.object(AgentSession, "stream_text", busy):
+        assert say(client, "I have rice").status_code == 409

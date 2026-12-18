@@ -108,7 +108,7 @@ function PlanComparison(node, model) {
     const total = Number(option.price) + Number(option.fee);
     const travel = option.fulfillment === "delivery"
       ? `in about ${Math.round(option.wait_hours)} h`
-      : `${option.travel_min} min travel`;
+      : `${option.travel_min} min travel${option.travel_estimated ? " (estimated)" : ""}`;
     return h("label", { class: "plan" },
       h("input", { type: "radio", name, checked: model.get(node.selected) === option.id, onchange: () => model.set(node.selected, option.id) }),
       h("span", { class: "badges" }, option.labels.map((l) => h("span", { class: `badge ${l}` }, LABELS[l] ?? l))),

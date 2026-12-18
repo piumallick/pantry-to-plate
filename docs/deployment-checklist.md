@@ -162,7 +162,6 @@ failed" warning. The package calls, the table property and the permissions are u
 
 - Sample catalog, stores, prices, stock and order system
 - No payment step
-- Screens don't say when travel times are estimates
-- Saved conversations are never deleted (set a retention period)
+- Conversations are deleted after 30 days (`PANTRY_RETENTION_DAYS`); agree the period with privacy
 - Secrets have no rotation plan
 - No front end that draws the A2UI screens

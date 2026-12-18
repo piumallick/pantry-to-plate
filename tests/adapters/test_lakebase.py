@@ -128,3 +128,40 @@ def test_stored_location_is_coarse(pool):
     server.session.send_text(thread, customer, exact, "I have rice")
     state = server.graph.get_state({"configurable": {"thread_id": thread}})
     assert state.values["location"] == {"lat": 41.88, "lon": -87.641}
+
+
+def test_only_one_server_holds_a_conversation(pool):
+    lock, other = lakebase.LakebaseTurnLock(pool), lakebase.LakebaseTurnLock(pool)
+    thread = uuid.uuid4().hex
+    with lock.hold(thread) as first, other.hold(thread) as second:
+        assert first and not second
+    with other.hold(thread) as again:
+        assert again
+
+
+def test_a_crashed_servers_lock_expires(pool, monkeypatch):
+    thread = uuid.uuid4().hex
+    monkeypatch.setattr(lakebase, "LOCK_SECONDS", -1)  # already expired
+    abandoned = lakebase.LakebaseTurnLock(pool).hold(thread)
+    abandoned.__enter__()
+    with lakebase.LakebaseTurnLock(pool).hold(thread) as free:
+        assert free
+
+
+def test_old_conversations_are_deleted_and_recent_ones_kept(pool):
+    server = Server(pool, MemoryOrderGateway())
+    old, recent, customer = uuid.uuid4().hex, uuid.uuid4().hex, someone()
+    home = GeoPoint(lat=41.88, lon=-87.64)
+    for thread in (old, recent):
+        server.session.send_text(thread, customer, home, "I have rice")
+    with pool.connection() as conn:
+        conn.execute(
+            "UPDATE checkpoints SET checkpoint = jsonb_set(checkpoint, '{ts}',"
+            " to_jsonb(now() - interval '40 days')) WHERE thread_id = %s",
+            (old,),
+        )
+    assert lakebase.purge(pool, 30) == 1
+    state = lambda t: server.graph.get_state({"configurable": {"thread_id": t}}).values  # noqa: E731
+    assert not state(old) and state(recent)
+    with pytest.raises(ValueError):
+        lakebase.purge(pool, 0)

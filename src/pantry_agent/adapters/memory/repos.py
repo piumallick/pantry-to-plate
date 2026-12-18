@@ -8,7 +8,12 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from pantry_agent.adapters.memory import sample_metro as data
-from pantry_agent.core.domain.optimizer import HOME, Fulfillment, OnlineOption
+from pantry_agent.core.domain.optimizer import (
+    HOME,
+    EstimatedMinutes,
+    Fulfillment,
+    OnlineOption,
+)
 from pantry_agent.core.domain.pantry import PantryItem
 from pantry_agent.core.domain.quantities import Quantity, Unit
 from pantry_agent.core.ports import (
@@ -112,12 +117,14 @@ class MemoryAvailability:
 class StraightLineTravel:
     def minutes(self, origin: GeoPoint, stores: Sequence[Store], mode: TravelMode):
         points = {HOME: origin} | {s.id: s.location for s in stores}
-        return {
-            (a, b): _km(points[a], points[b]) * _DETOUR_FACTOR / _SPEED[mode] * 60
-            for a in points
-            for b in points
-            if a != b
-        }
+        return EstimatedMinutes(
+            {
+                (a, b): _km(points[a], points[b]) * _DETOUR_FACTOR / _SPEED[mode] * 60
+                for a in points
+                for b in points
+                if a != b
+            }
+        )
 
 
 class MemoryOrderOptions:

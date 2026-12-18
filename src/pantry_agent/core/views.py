@@ -65,6 +65,8 @@ def plan_options(
                 "stores": list(plan.stores),
                 "store_names": [store_names[s] for s in plan.stores],
                 "travel_min": round(plan.travel_min),
+                "travel_estimated": shopping.times_estimated
+                and plan.fulfillment.value != "delivery",
                 "price": str(plan.price),
                 "fee": str(plan.fee),
                 "wait_hours": plan.wait_hours,
@@ -90,7 +92,9 @@ def plan_options(
 
 
 def trip_summary(option: dict) -> str:
-    lines = [f"{' then '.join(option['store_names'])}, about {option['travel_min']} min of travel."]
+    guess = " (estimated)" if option.get("travel_estimated") else ""
+    where = " then ".join(option["store_names"])
+    lines = [f"{where}, about {option['travel_min']} min of travel{guess}."]
     for item in option["items"]:
         swap = f" (instead of {item['instead_of']})" if item["instead_of"] else ""
         lines.append(f"- {item['packs']} x {item['name']} at {item['store_name']}{swap}")

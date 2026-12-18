@@ -7,7 +7,12 @@ Databricks-specific SQL, so any Postgres works.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+import logging
+import threading
+import time
+import uuid
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 
 import psycopg
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -18,6 +23,8 @@ from psycopg_pool import ConnectionPool
 from pantry_agent.core.domain.pantry import PantryItem
 from pantry_agent.core.domain.quantities import Quantity
 from pantry_agent.core.ports import UserProfile
+
+log = logging.getLogger(__name__)
 
 SCHEMA = "pantry"
 
@@ -45,7 +52,16 @@ CREATE TABLE IF NOT EXISTS {SCHEMA}.used_confirmation (
     token_hash text PRIMARY KEY,
     used_at    timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS {SCHEMA}.turn_lock (
+    thread_id  text PRIMARY KEY,
+    holder     text NOT NULL,
+    expires_at timestamptz NOT NULL
+);
 """
+
+# Longer than any turn (API Management gives up at 120 s), so only a crash leaves one to expire.
+LOCK_SECONDS = 150
 
 
 def make_pool(
@@ -169,3 +185,77 @@ class LakebaseUsedTokens:
                 (token_hash,),
             ).fetchone()
         return row is not None
+
+
+class LakebaseTurnLock:
+    """One turn at a time per conversation, across all servers.
+
+    A row with an expiry rather than a database lock, so no connection is held
+    while the agent works and a crashed server can't block a conversation.
+    """
+
+    def __init__(self, pool: ConnectionPool) -> None:
+        self._pool = pool
+
+    @contextmanager
+    def hold(self, thread_id: str) -> Iterator[bool]:
+        holder = uuid.uuid4().hex
+        with self._pool.connection() as conn:
+            row = conn.execute(
+                "INSERT INTO turn_lock VALUES (%s, %s, now() + make_interval(secs => %s))"
+                " ON CONFLICT (thread_id) DO UPDATE"
+                " SET holder = excluded.holder, expires_at = excluded.expires_at"
+                " WHERE turn_lock.expires_at < now() RETURNING holder",
+                (thread_id, holder, LOCK_SECONDS),
+            ).fetchone()
+        try:
+            yield row is not None
+        finally:
+            if row is not None:
+                with self._pool.connection() as conn:
+                    conn.execute(
+                        "DELETE FROM turn_lock WHERE thread_id = %s AND holder = %s",
+                        (thread_id, holder),
+                    )
+
+
+def purge(pool: ConnectionPool, days: int) -> int:
+    """Delete conversations untouched for `days`; returns how many.
+
+    Saved pantries and profiles are the customer's own data and stay.
+    """
+    if days < 1:
+        raise ValueError("keep conversations for at least a day")
+    with pool.connection() as conn:
+        rows = conn.execute(
+            "SELECT thread_id FROM checkpoints GROUP BY thread_id"
+            " HAVING max((checkpoint->>'ts')::timestamptz) < now() - make_interval(days => %s)",
+            (days,),
+        ).fetchall()
+    saver, lock, deleted = PostgresSaver(pool), LakebaseTurnLock(pool), 0
+    for row in rows:
+        with lock.hold(row["thread_id"]) as free:
+            if free:  # in use right now: it is no longer old
+                saver.delete_thread(row["thread_id"])
+                deleted += 1
+    with pool.connection() as conn:
+        # Confirmations expire after minutes, so day-old records guard nothing.
+        conn.execute("DELETE FROM used_confirmation WHERE used_at < now() - interval '1 day'")
+        conn.execute("DELETE FROM turn_lock WHERE expires_at < now()")
+    return deleted
+
+
+def start_purging(pool: ConnectionPool, days: int, every_seconds: float = 24 * 3600) -> None:
+    """Purge now and then daily, in the background. Safe with several servers."""
+    if days < 1:
+        raise ValueError("keep conversations for at least a day")
+
+    def run() -> None:
+        while True:
+            try:
+                log.info("Deleted %d old conversations", purge(pool, days))
+            except Exception:
+                log.exception("Could not delete old conversations")
+            time.sleep(every_seconds)
+
+    threading.Thread(target=run, name="purge", daemon=True).start()

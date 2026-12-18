@@ -28,6 +28,10 @@ HOME = "home"
 TravelMinutes = Mapping[tuple[str, str], float]
 
 
+class EstimatedMinutes(dict):
+    """Travel times where some or all are rough guesses, not routed."""
+
+
 class Fulfillment(StrEnum):
     IN_STORE = "in_store"
     PICKUP = "pickup"
