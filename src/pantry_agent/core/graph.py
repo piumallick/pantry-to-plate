@@ -66,6 +66,7 @@ class State(TypedDict, total=False):
     craving: str
     dish: str
     generated: dict | None
+    takes_sides: bool
     photo_names: list[str]
     from_photo: bool
     pantry_mode: str  # where the rows to confirm come from: add, saved or history
@@ -258,20 +259,33 @@ def build_graph(deps: Deps, checkpointer: Any):
         missed = found is not None and not matches
         if missed:  # say so, and show what we do have
             matches = suggest_recipes(ports, customer, max_time_min=limit)
-        written = None
-        dish = state.get("dish", "")
-        if dish and not any(title_fits(dish, r.title) for r in ports.recipes.all()):
-            # A search can return its nearest guess; that isn't the dish they named.
-            missed = True
-            if recipe := write_recipe(deps.model, dish, names()):
-                # The same allergy and time rules as for any recipe.
-                safe = suggest_recipes(ports, customer, max_time_min=limit, recipes=[recipe])
-                if safe:
-                    matches, written, missed = safe, recipe.model_dump(mode="json"), False
+        written, takes_sides = None, False
+        if dish := state.get("dish", ""):
+            fitting = [r.id for r in ports.recipes.all() if title_fits(dish, r.title)]
+            if fitting:  # we hold it, perhaps under a slightly different name
+                if ours := suggest_recipes(ports, customer, max_time_min=limit, only=fitting):
+                    matches, missed = ours, False
+                else:
+                    missed = True
+            else:
+                # A search can return its nearest guess; that isn't the dish they named.
+                missed = True
+                if draft := write_recipe(deps.model, dish, names()):
+                    recipe, sides_suit = draft
+                    # The same allergy and time rules as for any recipe.
+                    safe = suggest_recipes(ports, customer, max_time_min=limit, recipes=[recipe])
+                    if safe:
+                        matches, missed = safe, False
+                        written, takes_sides = recipe.model_dump(mode="json"), sides_suit
         if not matches:
             return Command(goto=END, update={"reply": "I don't have a recipe that fits."})
         cards = [views.recipe_card(m, ports.catalog.ontology()) for m in matches]
-        update = {"recipes": cards, "craving_missed": missed, "generated": written}
+        update = {
+            "recipes": cards,
+            "craving_missed": missed,
+            "generated": written,
+            "takes_sides": takes_sides,
+        }
         return Command(goto="pick_recipe", update=update)
 
     def pick_recipe(state: State) -> Command:
@@ -292,9 +306,12 @@ def build_graph(deps: Deps, checkpointer: Any):
         return Command(goto="offer_sides", update=update)
 
     def offer_sides(state: State) -> Command:
-        if _written(state):  # no curated pairings for an AI-written dish
-            return Command(goto="check_items", update={"side_ids": []})
-        sides = safe_sides(ports, state["customer_ref"], state["recipe_id"])
+        paired = state["recipe_id"]
+        if _written(state):
+            if not state.get("takes_sides"):
+                return Command(goto="check_items", update={"side_ids": []})
+            paired = None
+        sides = safe_sides(ports, state["customer_ref"], paired)
         if not sides:
             return Command(goto="check_items")
         rows = [

@@ -463,3 +463,12 @@ A named dish that no catalog title covers is written by the model (`core/recipe_
 
 **Still open:** no review path into the curated catalog; no sides for AI-written dishes; a
 curated dish named differently ("noodles with peanut sauce") may be rewritten.
+
+## Step 20: AI dishes get sides; our recipes aren't rewritten
+
+- A catalog dish named a bit differently ("noodles with peanut sauce", "peanut noodle") is
+  shown as ours. Extra words count only if loose ("sauce", "easy", "homemade").
+- A savory AI-written main offers every curated side that passes the allergy filter.
+  The model says whether it is savory; there are no real pairings for these dishes.
+
+**Still open:** a review path for AI recipes into the catalog; a real model run.

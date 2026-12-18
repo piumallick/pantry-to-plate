@@ -17,15 +17,28 @@ from pantry_agent.core.domain.recipes import Recipe, RecipeIngredient, RecipeSou
 from pantry_agent.core.model import DraftRecipe, ModelClient, ModelError
 
 _FILLER = {"a", "an", "and", "some", "the", "with"}
+# Words that don't turn a dish into a different one.
+_LOOSE = {"classic", "dish", "easy", "homemade", "quick", "recipe", "sauce", "simple"}
+
+
+def _singular(word: str) -> str:
+    if word.endswith("oes"):
+        return word[:-2]
+    return word[:-1] if len(word) > 3 and word.endswith("s") else word
 
 
 def _words(text: str) -> set[str]:
-    return set(re.findall(r"\w+", text.lower())) - _FILLER
+    return {_singular(w) for w in re.findall(r"\w+", text.lower())} - _FILLER
 
 
 def title_fits(dish: str, title: str) -> bool:
-    """Whether a catalog title is the dish that was named."""
-    return _words(dish) <= _words(title)
+    """Whether a catalog title is the dish that was named.
+
+    Either the title says all of it, or it says more only in loose words:
+    "noodles with peanut sauce" is "Peanut noodles"; "chicken peanut noodles" is not.
+    """
+    asked, held = _words(dish), _words(title)
+    return asked <= held or (held <= asked and asked - held <= _LOOSE)
 
 
 def checked(draft: DraftRecipe, ids_by_name: Mapping[str, str]) -> Recipe | None:
@@ -54,9 +67,13 @@ def checked(draft: DraftRecipe, ids_by_name: Mapping[str, str]) -> Recipe | None
     )
 
 
-def write_recipe(model: ModelClient, dish: str, ids_by_name: Mapping[str, str]) -> Recipe | None:
+def write_recipe(
+    model: ModelClient, dish: str, ids_by_name: Mapping[str, str]
+) -> tuple[Recipe, bool] | None:
+    """The checked recipe and whether side dishes suit it."""
     try:
         draft = model.write_recipe(dish, sorted(ids_by_name))
     except ModelError:
         return None
-    return checked(draft, ids_by_name) if draft else None
+    recipe = checked(draft, ids_by_name) if draft else None
+    return (recipe, draft.takes_sides) if recipe else None

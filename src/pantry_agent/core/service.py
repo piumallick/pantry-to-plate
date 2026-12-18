@@ -59,10 +59,15 @@ def safe_substitutions(ports: Ports, customer_ref: str) -> list[Substitution]:
     ]
 
 
-def safe_sides(ports: Ports, customer_ref: str, recipe_id: str) -> list[Recipe]:
+def safe_sides(ports: Ports, customer_ref: str, recipe_id: str | None) -> list[Recipe]:
+    """Sides paired with the recipe; every catalog side if there is no recipe_id."""
     avoid = ports.profiles.get(customer_ref).avoid
     ontology = ports.catalog.ontology()
-    return [r for r in ports.recipes.sides(recipe_id) if is_safe(r, avoid, ontology)]
+    if recipe_id is None:  # an AI-written main has no pairings
+        sides = [r for r in ports.recipes.all() if r.is_side]
+    else:
+        sides = ports.recipes.sides(recipe_id)
+    return [r for r in sides if is_safe(r, avoid, ontology)]
 
 
 def search_recipes(ports: Ports, craving: str) -> Sequence[str] | None:

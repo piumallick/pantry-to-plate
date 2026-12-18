@@ -47,7 +47,11 @@ class ScriptedModel:
             amount = float(found[2]) if found[2] else None
             lines.append(DraftIngredient(name=found[1], amount=amount, unit=found[3] or ""))
         return DraftRecipe(
-            title=dish.capitalize(), servings=4, time_min=minutes, ingredients=tuple(lines)
+            title=dish.capitalize(),
+            servings=4,
+            time_min=minutes,
+            takes_sides=dish == "tomato omelette",
+            ingredients=tuple(lines),
         )
 
     def identify(self, image: bytes, known_names: list[str]) -> list[str]:

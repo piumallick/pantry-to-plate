@@ -38,6 +38,9 @@ def test_a_doubtful_draft_is_dropped_whole(lines):
 def test_only_the_named_dish_counts_as_found():
     assert title_fits("pineapple upside down cake", "Pineapple upside-down cake")
     assert not title_fits("chocolate cake", "Pineapple upside-down cake")
+    assert title_fits("noodles with peanut sauce", "Peanut noodles")
+    assert title_fits("peanut noodle", "Peanut noodles")
+    assert not title_fits("chicken peanut noodles", "Peanut noodles")
 
 
 class Chat:
@@ -79,3 +82,18 @@ def test_an_allergy_keeps_an_unsafe_ai_recipe_away():
 def test_a_curated_dish_is_not_rewritten():
     app = App().say("I want to cook pineapple upside down cake")
     assert app.data["recipes"][0]["source"] == "curated"
+
+
+def test_our_recipe_under_another_name_is_not_rewritten():
+    app = App().say("I want to make noodles with peanut sauce")
+    assert [(r["title"], r["source"]) for r in app.data["recipes"]] == [
+        ("Peanut noodles", "curated")
+    ]
+    assert "couldn't find" not in json.dumps(app.surface)
+
+
+@pytest.mark.parametrize(("dish", "offered"), [("tomato omelette", True), ("pancakes", False)])
+def test_sides_are_offered_only_with_a_savory_ai_dish(dish, offered):
+    app = App().say(f"I want to make {dish}")
+    app.press("pick_recipe")
+    assert ("sides" in app.data) is offered

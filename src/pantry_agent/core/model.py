@@ -49,6 +49,7 @@ class DraftRecipe(BaseModel):
     title: str = Field(min_length=1, max_length=80)
     servings: int = Field(ge=1, le=12)
     time_min: int = Field(ge=1, le=600)
+    takes_sides: bool = False  # a savory main, not a dessert, breakfast or drink
     ingredients: tuple[DraftIngredient, ...] = Field(min_length=1, max_length=25)
 
 
