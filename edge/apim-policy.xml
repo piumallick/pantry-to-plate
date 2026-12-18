@@ -10,6 +10,8 @@
     databricks-basic-auth  base64("client-id:client-secret") of a service principal
                            that may use the app
     pantry-edge-key        same value as PANTRY_EDGE_KEY
+    pantry-customer-ref-key  long random secret for hashing login ids;
+                             changing it orphans saved data
   Needs a tier other than Consumption (rate-limit-by-key and streaming).
 -->
 <policies>
@@ -32,8 +34,16 @@
     <rate-limit-by-key calls="30" renewal-period="60" counter-key='@(((Jwt)context.Variables["jwt"]).Subject)' />
 
     <!-- override: whatever the client sent in these headers is thrown away. -->
+    <!-- A keyed hash: without the key, nobody can match a guessed login id to a customer. -->
     <set-header name="X-Customer-Ref" exists-action="override">
-      <value>@(BitConverter.ToString(System.Security.Cryptography.SHA256.Create().ComputeHash(System.Text.Encoding.UTF8.GetBytes(((Jwt)context.Variables["jwt"]).Subject))).Replace("-", ""))</value>
+      <value>@{
+        var key = System.Text.Encoding.UTF8.GetBytes("{{pantry-customer-ref-key}}");
+        var id = System.Text.Encoding.UTF8.GetBytes(((Jwt)context.Variables["jwt"]).Subject);
+        using (var hmac = new System.Security.Cryptography.HMACSHA256(key))
+        {
+            return BitConverter.ToString(hmac.ComputeHash(id)).Replace("-", "");
+        }
+      }</value>
     </set-header>
     <set-header name="X-Edge-Key" exists-action="override">
       <value>{{pantry-edge-key}}</value>
@@ -62,7 +72,8 @@
     <set-header name="Authorization" exists-action="override">
       <value>@("Bearer " + (string)context.Variables["dbx"])</value>
     </set-header>
-    <set-backend-service base-url="{{pantry-backend-url}}" />
+    <!-- Databricks Apps takes token calls only under /api/. -->
+    <set-backend-service base-url="{{pantry-backend-url}}/api" />
   </inbound>
   <backend>
     <!-- buffer-response="false" lets events reach the app as they are produced. -->

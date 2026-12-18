@@ -323,3 +323,12 @@ name (not stated on the pages read); Maps cost per request.
 
 **Still open:** the screen doesn't say when times are estimates; store-to-store times are not
 precomputed; the hash is unkeyed, so guessable subjects could be matched to ids.
+
+## Step 10 fixes
+
+- The app's routes moved to `/api/v1/...` and APIM calls them there: Databricks Apps accepts
+  token calls only under `/api/`
+  ([docs](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/databricks-apps/connect-local)).
+  Clients still call `/v1/...` on APIM.
+- The customer id is now a keyed hash (HMAC, `pantry-customer-ref-key`), replacing the unkeyed
+  one noted as open above.

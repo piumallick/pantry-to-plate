@@ -1,7 +1,7 @@
 """HTTP interface. Answers arrive as Server-Sent Events, one JSON object each.
 
-    POST /v1/conversations/{id}/messages   {"text": ..., "location": {"lat", "lon"}}
-    POST /v1/conversations/{id}/actions    an A2UI 1.0 client "action" message
+    POST /api/v1/conversations/{id}/messages   {"text": ..., "location": {"lat", "lon"}}
+    POST /api/v1/conversations/{id}/actions    an A2UI 1.0 client "action" message
 
 Trust: the server never sees customer logins. The edge (API Management) checks
 the login, then sets X-Customer-Ref, replacing anything the client sent, and
@@ -62,13 +62,13 @@ def create_app(session: AgentSession, edge_key: str) -> FastAPI:
     def healthz() -> dict:
         return {"ok": True}
 
-    @app.post("/v1/conversations/{thread_id}/messages")
+    @app.post("/api/v1/conversations/{thread_id}/messages")
     def messages(
         body: Message, thread_id: str = ThreadId, who: str = Depends(customer)
     ) -> StreamingResponse:
         return respond(lambda: session.stream_text(thread_id, who, body.location, body.text))
 
-    @app.post("/v1/conversations/{thread_id}/actions")
+    @app.post("/api/v1/conversations/{thread_id}/actions")
     def actions(
         body: dict, thread_id: str = ThreadId, who: str = Depends(customer)
     ) -> StreamingResponse:

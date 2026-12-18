@@ -26,7 +26,7 @@ def events(response):
 
 def say(client, text, customer="cust-1", thread="thread-0001"):
     return client.post(
-        f"/v1/conversations/{thread}/messages",
+        f"/api/v1/conversations/{thread}/messages",
         json={"text": text, "location": HOME},
         headers=headers(customer),
     )
@@ -41,7 +41,7 @@ def press(client, screen, name, context, thread="thread-0001"):
         "context": context,
     }
     return client.post(
-        f"/v1/conversations/{thread}/actions",
+        f"/api/v1/conversations/{thread}/actions",
         json={"version": "1.0", "action": action},
         headers=headers(),
     )
@@ -65,7 +65,7 @@ def test_a_button_press_continues_the_conversation(client):
 )
 def test_requests_that_skip_the_edge_are_refused(client, bad):
     response = client.post(
-        "/v1/conversations/thread-0001/messages",
+        "/api/v1/conversations/thread-0001/messages",
         json={"text": "hi", "location": HOME},
         headers=bad,
     )

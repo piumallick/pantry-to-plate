@@ -80,3 +80,15 @@ def test_policy_checks_the_login_first_and_streams():
     steps = [e.tag for e in POLICY.find("inbound")]
     assert steps.index("validate-jwt") < steps.index("set-header")
     assert POLICY.find("backend/forward-request").get("buffer-response") == "false"
+
+
+def test_customer_id_is_a_keyed_hash():
+    header = next(e for e in POLICY.iter("set-header") if e.get("name") == "X-Customer-Ref")
+    value = header.findtext("value")
+    assert "HMACSHA256" in value and "{{pantry-customer-ref-key}}" in value
+
+
+def test_backend_calls_go_under_api():
+    """Databricks Apps refuses token calls elsewhere, so the app's routes live there too."""
+    base = next(POLICY.iter("set-backend-service")).get("base-url")
+    assert base.endswith("/api")
