@@ -380,7 +380,7 @@ EXIF also removes the rotation flag. Loyalty history and saved lists are not bui
 | The edge key stays on the server in local use | A browser must never hold it. |
 
 **Tried** in the built-in browser with the stand-in model: typed pantry, recipe, side, quick check,
-store comparison, pickup checkout, time change, order, photo upload, dark mode, phone width.
-**Not tried:** a real model, delivery checkout, in-store choice, screen readers, other browsers.
+store comparison, pickup checkout, time change, order, photo upload, dark mode, phone width, delivery cart and cancel.
+**Not tried:** a real model, placing a delivery order, choosing an in-store trip, screen readers, other browsers.
 **For a retailer app:** set `window.PANTRY_CONFIG` (`apiBase`, `getToken`, `locations`). The page
 and API Management on different addresses also need a CORS policy, not written yet.
