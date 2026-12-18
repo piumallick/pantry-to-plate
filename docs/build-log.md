@@ -521,3 +521,20 @@ Deliberately broken messages are rejected. Needs `jsonschema` (dev dependency).
 function calls aren't supported (we offer none). No official renderer has been tried: the
 published Angular, Lit and React packages stop at A2UI 0.9, and `@a2ui/web_core` (which has 1.0
 message processing, not drawing) needs Node.
+
+## Step 25: tried with the official A2UI library
+
+`@a2ui/web_core` 0.18.0 (Node 26.15.1, temporary install, not part of the project):
+
+- Its 1.0 processor accepted all 13 sampled screens and 9 button messages, and rejected six
+  broken ones.
+- Its basic elements drew headings, buttons and columns, with our six components plugged in
+  through a throwaway wrapper around `web/components.js`. All six screens drew, and a delivery
+  order went through to the real dev server.
+
+**Found and fixed:** picking another time and pressing "Place order" ordered the old time. Only
+our own page greyed the button out. The button now sends the time on screen and the server
+shows the updated cart instead of ordering.
+
+**Limits:** our six components are still our own code; `validate-color` was stubbed (theme
+colours only); no visual styling comparison; repeatable only by hand.

@@ -284,3 +284,16 @@ def test_a_finished_order_does_not_carry_its_recipe_forward():
     app.press("confirm_order")
     app.say("I have rice").press("confirm_pantry")
     assert app.kind == "RecipeCardList"
+
+
+def test_placing_after_picking_another_time_orders_nothing_yet():
+    # Not every renderer greys out "Place order" when the time changes.
+    app = to_cart(App())
+    first = app.data["slot_id"]
+    other = next(s["id"] for s in app.data["slots"] if s["id"] != first)
+    app.data["slot_id"] = other
+    app.press("confirm_order")
+    assert app.orders.orders == {}
+    assert app.data["slot_id"] == other and "nothing is ordered yet" in app.data["notice"]
+    app.press("confirm_order")
+    assert "ORD-0001" in app.turn.text

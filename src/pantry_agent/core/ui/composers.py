@@ -148,7 +148,8 @@ def _cart(screen: dict):
         "notice": _bind("/notice"),
     }
     # The token is written straight into the button, outside the data model.
-    confirm = {"token": screen["confirmation_token"]}
+    # The time on screen goes along, so a different pick can't order the old one.
+    confirm = {"token": screen["confirmation_token"], "slot_id": _bind("/slot_id")}
     buttons = [
         _button("confirm", f"Place order, ${screen['total']}", "confirm_order", confirm),
         _button("slot", "Change time", "change_slot", {"slot_id": _bind("/slot_id")}),

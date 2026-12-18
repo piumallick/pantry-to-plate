@@ -488,11 +488,18 @@ def build_graph(deps: Deps, checkpointer: Any):
             return command  # "yes, order it" in chat is not a confirmation
         if not isinstance(answer, dict):
             return Command(goto="confirm_order")
-        if "slot_id" in answer:  # a different slot means a different cart
+        picked = answer.get("slot_id", draft.slot_id)
+        # A different slot means a different cart, even if they pressed "Place order".
+        if not answer.get("confirm", False) and "slot_id" in answer or picked != draft.slot_id:
             slot = next((s for s in state["slots"] if s["id"] == answer["slot_id"]), None)
             if slot is None:
                 return Command(goto="confirm_order")
-            update = {"draft": fresh_draft(state, Slot.model_validate(slot)), "notice": ""}
+            notice = ""
+            if answer.get("confirm"):
+                notice = (
+                    "You picked a different time, so nothing is ordered yet. Check and confirm."
+                )
+            update = {"draft": fresh_draft(state, Slot.model_validate(slot)), "notice": notice}
             return Command(goto="confirm_order", update=update)
         if not answer.get("confirm"):
             return Command(goto="choose_plan")

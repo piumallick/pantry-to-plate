@@ -97,7 +97,10 @@ _ANSWERS = {
     },
     ("PlanComparison", "choose_plan"): lambda c: {"option_id": str(c.get("option_id"))},
     ("CartReview", "change_slot"): lambda c: {"slot_id": str(c.get("slot_id"))},
-    ("CartReview", "confirm_order"): lambda c: {"confirm": True, "token": str(c.get("token"))},
+    ("CartReview", "confirm_order"): lambda c: (
+        {"confirm": True, "token": str(c.get("token"))}
+        | ({"slot_id": str(c["slot_id"])} if "slot_id" in c else {})
+    ),
     ("CartReview", "cancel_order"): lambda c: {"confirm": False},
 }
 
