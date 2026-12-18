@@ -28,6 +28,7 @@ from pantry_agent.core.domain.quantities import Quantity
 from pantry_agent.core.domain.recipes import Recipe
 from pantry_agent.core.domain.sourcing import Product
 from pantry_agent.core.domain.substitutions import Substitution
+from pantry_agent.core.review import ReviewQueue
 
 
 class Channel(StrEnum):
@@ -176,3 +177,4 @@ class Ports:
     profiles: ProfileRepo
     search: RecipeSearch | None = None
     history: PurchaseHistory | None = None
+    review: ReviewQueue | None = None

@@ -472,3 +472,20 @@ curated dish named differently ("noodles with peanut sauce") may be rewritten.
   The model says whether it is savory; there are no real pairings for these dishes.
 
 **Still open:** a review path for AI recipes into the catalog; a real model run.
+
+## Step 21: review queue for AI recipes
+
+A written recipe is queued. A reviewer runs `python -m pantry_agent.adapters.review_cli list`,
+then `approve` or `reject`. Approved recipes are shown as ours; a rejected dish isn't written
+again. Stored: the normalized dish name and the recipe, nothing about the customer.
+
+| Decision | Why |
+|---|---|
+| A command, no web page or endpoint | Customers can never reach approval; database access is the permission. |
+| Keyed by the dish asked for | Repeat requests add to a count, so reviewers see demand. |
+| Unreviewed recipes are still shown, labelled | As before; only rejection blocks them. |
+| Local development uses `.review-queue.json` | The command and the server are separate processes. |
+
+**Still open:** reviewers can't edit a draft; approved recipes have no photo and aren't in
+craving search ("something with rice"), only found by name. The catalog plus approvals is read
+on each use, which suits a pilot. The deployment needs `setup()` run again for the new table.

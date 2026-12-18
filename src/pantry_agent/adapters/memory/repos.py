@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from pantry_agent.adapters.memory import sample_metro as data
+from pantry_agent.adapters.memory.review import MemoryReviewQueue
 from pantry_agent.core.domain.optimizer import (
     HOME,
     EstimatedMinutes,
@@ -26,6 +27,7 @@ from pantry_agent.core.ports import (
     TravelMode,
     UserProfile,
 )
+from pantry_agent.core.review import ReviewedRecipes, ReviewQueue
 
 # Rough speeds in km/h. Real routing comes from the Azure Maps adapter.
 _SPEED = {TravelMode.DRIVE: 30, TravelMode.TRANSIT: 18, TravelMode.WALK: 5}
@@ -188,10 +190,12 @@ class MemoryProfiles:
         self.profiles.pop(customer_ref, None)
 
 
-def sample_ports() -> Ports:
+def sample_ports(review: ReviewQueue | None = None) -> Ports:
+    review = review or MemoryReviewQueue()
     return Ports(
         catalog=MemoryCatalog(),
-        recipes=MemoryRecipes(),
+        recipes=ReviewedRecipes(MemoryRecipes(), review),
+        review=review,
         stores=MemoryStores(),
         prices=MemoryPrices(),
         availability=MemoryAvailability(),

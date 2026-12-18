@@ -151,6 +151,14 @@ failed" warning. The package calls, the table property and the permissions are u
 - [ ] The 31st request within a minute: 429
 - [ ] The Databricks token request succeeds (scope `all-apis` is unconfirmed)
 
+## 6b. Recipe review
+
+- [ ] Run part 2's database setup again if it ran before the `recipe_review` table existed.
+- [ ] Name who reviews AI-written recipes, and give only them (and the app) write access.
+- [ ] With the database settings loaded:
+      `.venv/bin/python -m pantry_agent.adapters.review_cli list`, then `approve "<key>"` or
+      `reject "<key>"`. Check allergens and amounts before approving.
+
 ## 7. Measure
 
 - [ ] Time to the first event (target under 1.5 s)

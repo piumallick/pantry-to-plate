@@ -14,6 +14,7 @@ on stand-ins.
     PANTRY_GATEWAY_URL, _TOKEN, PANTRY_MODEL_FAST, PANTRY_MODEL_REASONING
     PANTRY_MODEL_VISION        optional: model for photos (default: the reasoning model)
     PANTRY_RETENTION_DAYS      delete conversations untouched this long (default 30)
+    PANTRY_REVIEW_FILE         local development only: recipe review queue file
     PANTRY_SEARCH_INDEX        optional: AI Search index for recipes (catalog.schema.name)
 """
 
@@ -29,9 +30,12 @@ from fastapi import FastAPI
 from pantry_agent.adapters.azure.maps import AzureMapsTravel
 from pantry_agent.adapters.http.app import create_app
 from pantry_agent.adapters.memory.orders import MemoryOrderGateway
-from pantry_agent.adapters.memory.repos import sample_ports
+from pantry_agent.adapters.memory.repos import MemoryRecipes, sample_ports
+from pantry_agent.adapters.memory.review import FileReviewQueue
+from pantry_agent.adapters.review_cli import queue_file
 from pantry_agent.core.graph import Deps, build_graph
 from pantry_agent.core.orders import Confirmations
+from pantry_agent.core.review import ReviewedRecipes
 from pantry_agent.core.session import AgentSession
 
 
@@ -77,10 +81,13 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
         conversations = lakebase.LakebaseConversations(pool)
         lakebase.start_purging(pool, int(env.get("PANTRY_RETENTION_DAYS") or 30))
         saver = lakebase.checkpointer(pool)
+        review = lakebase.LakebaseReviewQueue(pool)
     else:
         from langgraph.checkpoint.memory import InMemorySaver
 
         saver = InMemorySaver()
+        review = FileReviewQueue(queue_file(env))
+    ports = replace(ports, review=review, recipes=ReviewedRecipes(MemoryRecipes(), review))
 
     if env.get("PANTRY_GATEWAY_URL") or not dev:
         from pantry_agent.adapters.gateway.client import GatewayChat

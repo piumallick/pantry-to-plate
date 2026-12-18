@@ -31,6 +31,11 @@ def _words(text: str) -> set[str]:
     return {_singular(w) for w in re.findall(r"\w+", text.lower())} - _FILLER
 
 
+def dish_key(dish: str) -> str:
+    """One key for the ways of naming the same dish: word order, plurals, filler."""
+    return " ".join(sorted(_words(dish)))
+
+
 def title_fits(dish: str, title: str) -> bool:
     """Whether a catalog title is the dish that was named.
 

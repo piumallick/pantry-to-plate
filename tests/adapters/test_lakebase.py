@@ -12,6 +12,7 @@ from dataclasses import replace
 import pytest
 
 from pantry_agent.adapters.databricks import lakebase
+from pantry_agent.adapters.memory import sample_metro
 from pantry_agent.adapters.memory.orders import MemoryOrderGateway
 from pantry_agent.adapters.memory.repos import sample_ports
 from pantry_agent.adapters.memory.scripted_model import ScriptedModel
@@ -21,6 +22,7 @@ from pantry_agent.core.domain.quantities import Quantity, Unit
 from pantry_agent.core.graph import Deps, build_graph
 from pantry_agent.core.orders import Confirmations
 from pantry_agent.core.ports import GeoPoint, UserProfile
+from pantry_agent.core.review import Status
 from pantry_agent.core.session import AgentSession
 from tests.core.test_ui_session import App, to_cart
 
@@ -185,3 +187,15 @@ def test_conversations_can_be_found_by_customer(pool):
     assert index.threads(customer) == ["thread-a-" + customer]
     index.forget("thread-a-" + customer)
     assert index.threads(customer) == []
+
+
+def test_review_queue(pool):
+    queue, key = lakebase.LakebaseReviewQueue(pool), uuid.uuid4().hex
+    recipe = sample_metro.RECIPES[0]
+    assert queue.submit(key, recipe, True) is Status.PENDING
+    queue.submit(key, recipe, True)
+    (item,) = [i for i in queue.items(Status.PENDING) if i.key == key]
+    assert item.times_asked == 2 and item.recipe == recipe and item.takes_sides
+    assert queue.decide(key, Status.REJECTED)
+    assert queue.submit(key, recipe, True) is Status.REJECTED
+    assert not queue.decide("unknown", Status.APPROVED)

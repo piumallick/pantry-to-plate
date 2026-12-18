@@ -22,7 +22,9 @@ from psycopg_pool import ConnectionPool
 
 from pantry_agent.core.domain.pantry import PantryItem
 from pantry_agent.core.domain.quantities import Quantity
+from pantry_agent.core.domain.recipes import Recipe
 from pantry_agent.core.ports import UserProfile
+from pantry_agent.core.review import ReviewItem, Status
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +65,17 @@ CREATE TABLE IF NOT EXISTS {SCHEMA}.turn_lock (
     thread_id  text PRIMARY KEY,
     holder     text NOT NULL,
     expires_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS {SCHEMA}.recipe_review (
+    key          text PRIMARY KEY,
+    recipe       jsonb NOT NULL,
+    takes_sides  boolean NOT NULL,
+    status       text NOT NULL DEFAULT 'pending'
+                 CHECK (status IN ('pending', 'approved', 'rejected')),
+    times_asked  integer NOT NULL DEFAULT 1,
+    submitted_at timestamptz NOT NULL DEFAULT now(),
+    decided_at   timestamptz
 );
 """
 
@@ -269,6 +282,39 @@ class LakebaseTurnLock:
                     )
             except Exception:
                 log.exception("Could not renew a turn lock")
+
+
+class LakebaseReviewQueue:
+    def __init__(self, pool: ConnectionPool) -> None:
+        self._pool = pool
+
+    def submit(self, key: str, recipe: Recipe, takes_sides: bool) -> Status:
+        with self._pool.connection() as conn:
+            row = conn.execute(
+                f"INSERT INTO {SCHEMA}.recipe_review (key, recipe, takes_sides)"
+                " VALUES (%s, %s, %s) ON CONFLICT (key)"
+                " DO UPDATE SET times_asked = recipe_review.times_asked + 1"
+                " RETURNING status",
+                (key, Jsonb(recipe.model_dump(mode="json")), takes_sides),
+            ).fetchone()
+        return Status(row["status"])
+
+    def items(self, status: Status) -> list[ReviewItem]:
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                f"SELECT key, recipe, takes_sides, status, times_asked FROM {SCHEMA}.recipe_review"
+                " WHERE status = %s ORDER BY times_asked DESC, submitted_at",
+                (status.value,),
+            ).fetchall()
+        return [ReviewItem.model_validate(row) for row in rows]
+
+    def decide(self, key: str, status: Status) -> bool:
+        with self._pool.connection() as conn:
+            done = conn.execute(
+                f"UPDATE {SCHEMA}.recipe_review SET status = %s, decided_at = now() WHERE key = %s",
+                (status.value, key),
+            )
+        return done.rowcount == 1
 
 
 def purge(pool: ConnectionPool, days: int) -> int:

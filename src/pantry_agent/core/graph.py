@@ -41,7 +41,8 @@ from pantry_agent.core.orders import (
     Slot,
 )
 from pantry_agent.core.ports import Channel, GeoPoint, Ports
-from pantry_agent.core.recipe_writer import title_fits, write_recipe
+from pantry_agent.core.recipe_writer import dish_key, title_fits, write_recipe
+from pantry_agent.core.review import Status
 from pantry_agent.core.service import (
     NEAREST_STORES,
     check_gap,
@@ -274,6 +275,10 @@ def build_graph(deps: Deps, checkpointer: Any):
                     recipe, sides_suit = draft
                     # The same allergy and time rules as for any recipe.
                     safe = suggest_recipes(ports, customer, max_time_min=limit, recipes=[recipe])
+                    if ports.review:
+                        status = ports.review.submit(dish_key(dish), recipe, sides_suit)
+                        if status is Status.REJECTED:
+                            safe = []
                     if safe:
                         matches, missed = safe, False
                         written, takes_sides = recipe.model_dump(mode="json"), sides_suit

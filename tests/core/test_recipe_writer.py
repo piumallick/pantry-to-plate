@@ -2,12 +2,15 @@ import json
 
 import pytest
 
+from pantry_agent.adapters import review_cli
 from pantry_agent.adapters.memory.repos import sample_ports
+from pantry_agent.adapters.memory.review import FileReviewQueue
 from pantry_agent.core.domain.ingredients import Allergen
 from pantry_agent.core.llm_model import LLMModel
 from pantry_agent.core.model import DraftIngredient, DraftRecipe, ModelError
 from pantry_agent.core.ports import UserProfile
 from pantry_agent.core.recipe_writer import checked, title_fits
+from pantry_agent.core.review import Status
 from tests.core.test_ui_session import App
 
 IDS = {"eggs": "ing:egg", "flour": "ing:flour"}
@@ -97,3 +100,37 @@ def test_sides_are_offered_only_with_a_savory_ai_dish(dish, offered):
     app = App().say(f"I want to make {dish}")
     app.press("pick_recipe")
     assert ("sides" in app.data) is offered
+
+
+def test_an_approved_recipe_becomes_ours(capsys):
+    ports = sample_ports()
+    App(ports).say("I want to make a tomato omelette")
+    App(ports).say("I want to make a tomato omelette")
+    assert review_cli.run(["list"], ports.review) == 0
+    shown = capsys.readouterr().out
+    assert 'key "omelette tomato" · asked 2x' in shown and "allergens: egg, milk" in shown
+
+    assert review_cli.run(["approve", "omelette tomato"], ports.review) == 0
+    app = App(ports).say("I want to make a tomato omelette")
+    assert app.data["recipes"][0]["source"] == "curated"
+    assert "AI wrote it" not in json.dumps(app.surface)
+    app.press("pick_recipe")
+    assert app.data["sides"]
+
+
+def test_a_rejected_dish_is_not_written_again():
+    ports = sample_ports()
+    App(ports).say("I want to make pancakes")
+    ports.review.decide("pancake", Status.REJECTED)
+    app = App(ports).say("I want to make pancakes")
+    assert "Pancakes" not in [r["title"] for r in app.data["recipes"]]
+    assert "couldn't find" in json.dumps(app.surface)
+
+
+def test_the_queue_file_is_shared(tmp_path):
+    ports = sample_ports(FileReviewQueue(tmp_path / "q.json"))
+    App(ports).say("I want to make pancakes")
+    other = FileReviewQueue(tmp_path / "q.json")
+    assert other.decide("pancake", Status.APPROVED)
+    assert "Pancakes" in [r.title for r in ports.recipes.all()]
+    assert not other.decide("nothing", Status.APPROVED)
