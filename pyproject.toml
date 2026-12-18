@@ -10,7 +10,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+lakebase = [
+    "psycopg[binary]>=3.2,<4",
+    "psycopg-pool>=3.2,<4",
+    "langgraph-checkpoint-postgres>=3,<4",
+    "databricks-sdk>=0.89",
+]
 dev = [
+    "pantry-agent[lakebase]",
     "pytest>=8",
     "ruff>=0.8",
 ]

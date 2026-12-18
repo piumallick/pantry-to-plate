@@ -70,7 +70,9 @@ class AgentSession:
         config, pending = self._open(thread_id, customer_ref)
         if pending:
             return self._run(Command(resume={"text": text}), config)
-        start = {"customer_ref": customer_ref, "location": location.model_dump(), "message": text}
+        # Conversations are stored, so keep only about 100 m of precision.
+        coarse = {"lat": round(location.lat, 3), "lon": round(location.lon, 3)}
+        start = {"customer_ref": customer_ref, "location": coarse, "message": text}
         return self._run(start, config)
 
     def send_action(self, thread_id: str, customer_ref: str, message: dict) -> Turn:

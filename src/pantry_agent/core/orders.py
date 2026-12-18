@@ -76,12 +76,31 @@ class ConfirmationError(ValueError):
     pass
 
 
+class UsedTokens(Protocol):
+    def claim(self, token_hash: str) -> bool:
+        """Record the token as used. False if it already was. Must be atomic."""
+        ...
+
+
+class _InMemoryUsedTokens:
+    """Enough for one process (tests, demos). Use a database with more servers."""
+
+    def __init__(self) -> None:
+        self._seen: set[str] = set()
+
+    def claim(self, token_hash: str) -> bool:
+        if token_hash in self._seen:
+            return False
+        self._seen.add(token_hash)
+        return True
+
+
 class Confirmations:
     """Issues and checks tokens. The secret comes from a vault in production."""
 
-    def __init__(self, secret: bytes) -> None:
-        self._secret = secret
-        self._used: set[str] = set()  # moves to the database with more than one server
+    def __init__(self, secret: bytes, used: UsedTokens | None = None) -> None:
+        self._secret = secret  # must be the same on every server
+        self._used = used or _InMemoryUsedTokens()
 
     def token_for(self, draft: OrderDraft) -> str:
         message = f"{draft.customer_ref}|{draft.digest()}".encode()
@@ -93,6 +112,5 @@ class Confirmations:
             raise ConfirmationError("confirmation does not match this order")
         if datetime.now(UTC) > draft.expires_at:
             raise ConfirmationError("this order draft has expired")
-        if token in self._used:
+        if not self._used.claim(hashlib.sha256(token.encode()).hexdigest()):
             raise ConfirmationError("this confirmation was already used")
-        self._used.add(token)

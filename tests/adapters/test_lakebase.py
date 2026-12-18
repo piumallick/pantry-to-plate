@@ -1,0 +1,130 @@
+"""Against a real, throwaway Postgres. Skipped if `initdb` isn't installed."""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+
+import pytest
+
+from pantry_agent.adapters.databricks import lakebase
+from pantry_agent.adapters.memory.orders import MemoryOrderGateway
+from pantry_agent.adapters.memory.repos import sample_ports
+from pantry_agent.adapters.memory.scripted_model import ScriptedModel
+from pantry_agent.core.domain.ingredients import Allergen
+from pantry_agent.core.domain.pantry import PantryItem, PantrySource
+from pantry_agent.core.domain.quantities import Quantity, Unit
+from pantry_agent.core.graph import Deps, build_graph
+from pantry_agent.core.orders import Confirmations
+from pantry_agent.core.ports import GeoPoint, UserProfile
+from pantry_agent.core.session import AgentSession
+from tests.core.test_ui_session import App, to_cart
+
+pytestmark = pytest.mark.skipif(not shutil.which("initdb"), reason="Postgres not installed")
+
+
+@pytest.fixture(scope="module")
+def conninfo():
+    """Start a private server on a local socket (no network port), stop it afterwards."""
+    with tempfile.TemporaryDirectory(prefix="pg") as root:
+        data = f"{root}/data"
+        env = os.environ | {"LC_ALL": "C"}  # macOS needs a locale set
+        run = lambda *args: subprocess.run(args, check=True, capture_output=True, env=env)  # noqa: E731
+        run("initdb", "-D", data, "-U", "postgres", "-A", "trust", "-E", "UTF8")
+        options = f"-c listen_addresses='' -k {root}"
+        run("pg_ctl", "-D", data, "-o", options, "-l", f"{root}/log", "-w", "start")
+        try:
+            yield f"host={root} user=postgres dbname=postgres"
+        finally:
+            run("pg_ctl", "-D", data, "-m", "fast", "-w", "stop")
+
+
+@pytest.fixture
+def pool(conninfo):
+    pool = lakebase.make_pool(conninfo)
+    lakebase.setup(pool)
+    lakebase.setup(pool)  # safe to repeat
+    yield pool
+    pool.close()
+
+
+def someone() -> str:
+    return f"cust-{uuid.uuid4().hex}"
+
+
+def test_pantry_round_trip_and_replace(pool):
+    repo, customer = lakebase.LakebasePantry(pool), someone()
+    rice = PantryItem(
+        ingredient_id="ing:rice",
+        quantity=Quantity(amount=2, unit=Unit.CUP),
+        source=PantrySource.CHAT,
+    )
+    onion = PantryItem(ingredient_id="ing:onion", source=PantrySource.LOYALTY, confidence=0.4)
+    repo.save(customer, [rice, onion])
+    assert repo.get(customer) == [onion, rice]
+    repo.save(customer, [rice])
+    assert repo.get(customer) == [rice]
+    assert repo.get(someone()) == []
+
+
+def test_profile_round_trip_keeps_allergens(pool):
+    repo, customer = lakebase.LakebaseProfiles(pool), someone()
+    assert repo.get(customer) == UserProfile()
+    profile = UserProfile(avoid={Allergen.PEANUT}, household_size=3)
+    repo.save(customer, profile)
+    assert repo.get(customer) == profile
+
+
+def test_a_token_can_be_claimed_once_even_concurrently(pool):
+    tokens, token = lakebase.LakebaseUsedTokens(pool), uuid.uuid4().hex
+    with ThreadPoolExecutor(8) as workers:
+        results = list(workers.map(lambda _: tokens.claim(token), range(8)))
+    assert sum(results) == 1
+
+
+class Server(App):
+    """One app server: its own graph and session, sharing only the database."""
+
+    def __init__(self, pool, orders):
+        ports = replace(
+            sample_ports(),
+            pantry=lakebase.LakebasePantry(pool),
+            profiles=lakebase.LakebaseProfiles(pool),
+        )
+        confirmations = Confirmations(b"shared", lakebase.LakebaseUsedTokens(pool))
+        deps = Deps(ports, ScriptedModel(), orders, confirmations)
+        self.orders = orders
+        self.graph = build_graph(deps, lakebase.checkpointer(pool))
+        self.session = AgentSession(self.graph)
+        self.surface = self.turn = None
+
+
+def test_conversation_continues_on_another_server(conninfo, pool):
+    orders = MemoryOrderGateway()  # stands for the external order system
+    first = to_cart(Server(pool, orders))  # thread "t", customer "c1"
+    confirm = first.message("confirm_order")
+
+    other_pool = lakebase.make_pool(conninfo)
+    try:
+        second = Server(other_pool, orders)
+        with pytest.raises(PermissionError):
+            second.press("confirm_order", message=confirm, customer="intruder")
+        second.press("confirm_order", message=confirm)
+        assert "ORD-0001" in second.turn.text
+        second.press("confirm_order", message=confirm)  # pressed twice
+        assert "out of date" in second.turn.text
+        assert len(orders.orders) == 1
+    finally:
+        other_pool.close()
+
+
+def test_stored_location_is_coarse(pool):
+    server = Server(pool, MemoryOrderGateway())
+    thread, customer = uuid.uuid4().hex, someone()
+    exact = GeoPoint(lat=41.880123, lon=-87.640987)
+    server.session.send_text(thread, customer, exact, "I have rice")
+    state = server.graph.get_state({"configurable": {"thread_id": thread}})
+    assert state.values["location"] == {"lat": 41.88, "lon": -87.641}

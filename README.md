@@ -5,6 +5,7 @@ ingredients at nearby stores (or online), and shows it all as A2UI screens.
 
 **Status:** back end and middleware prototype. Stores, prices, stock and orders are made-up
 sample data; no real model or Databricks workspace has been connected yet. No front end.
+Storage is Postgres/Lakebase-ready (tested on local Postgres).
 
 ## Run it
 

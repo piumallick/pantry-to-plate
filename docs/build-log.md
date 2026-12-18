@@ -252,3 +252,26 @@ Management accept it too.
 
 **Not yet:** vision (photo pantry), embeddings, prompt evaluation set, tracing, timing of the
 reasoning call against the 5-second target.
+
+## Step 9a: Lakebase storage
+
+Step 9 is split: **9a storage** (this), 9b Model Serving host, 9c Vector Search.
+
+**Built:** `adapters/databricks/lakebase.py` (schema, connection pool, pantry, profiles, used
+confirmations, LangGraph Postgres checkpointer), `credentials.py`, `tests/adapters/`.
+Tested against local Postgres 16; **not yet against a Lakebase instance.**
+
+| Rule | Why |
+|---|---|
+| Plain Postgres SQL | Works on Lakebase, Azure Database for PostgreSQL or a laptop. |
+| A new password for each new connection; connections recycled after 45 min | Lakebase tokens last 60 min ([Azure docs](https://learn.microsoft.com/en-us/azure/databricks/oltp/projects/external-apps-connect)). |
+| Confirmation use is one atomic insert, stored as a hash | Works once across all servers. |
+| Pantry save is one transaction | No half-saved pantry. |
+| Location rounded to 3 decimals (about 100 m) before it is stored | Conversations are persisted. |
+| `setup()` runs at deployment, not at app start | Servers need no permission to create tables. |
+
+**Still open**
+- Stored conversations are never deleted: needs a retention period and a cleanup job.
+- Two messages from one customer at the same moment could overwrite each other's pantry change.
+- A stored conversation includes the confirmation token; keep database access restricted.
+- Catalog, price and stock still come from sample data (synced tables come with real feeds).
