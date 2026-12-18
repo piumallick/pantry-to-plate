@@ -433,3 +433,8 @@ need adding to the web page's content policy. Data held by the model service or 
 Five photos from Wikimedia Commons replace the drawings, credited on `web/credits.html`
 (public domain, CC BY 2.0, CC BY-SA 3.0). Metadata is stripped. The raita picture is cacık.
 Demo use: a retailer would supply its own photography.
+
+## Step 17: one style for recipe photos
+
+All five cropped to a close-up with the food filling the frame, at 800 by 500, with the same
+slight color boost on screen. Credits state the changes. Lighting still differs between photos.

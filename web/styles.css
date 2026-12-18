@@ -158,7 +158,7 @@ td:last-child, th:last-child { text-align: right; white-space: nowrap; }
 .banner { background: var(--highlight); color: #1b1f24; }
 .badge.recommended { background: var(--highlight); color: #1b1f24; }
 .figures strong { color: var(--accent); }
-img.art { display: block; width: 100%; height: auto; aspect-ratio: 8 / 5; object-fit: cover; }
+img.art { display: block; width: 100%; height: auto; aspect-ratio: 8 / 5; object-fit: cover; filter: saturate(1.08) contrast(1.03); }
 .panel img.art { border-radius: 10px; margin-bottom: .4rem; }
 dialog { max-width: min(26rem, 92vw); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: 1.25rem; }
 dialog::backdrop { background: #0008; }
