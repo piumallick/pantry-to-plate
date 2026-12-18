@@ -1,0 +1,90 @@
+"""Start the server:  python -m pantry_agent.adapters.http.main
+
+Stores, prices and orders are still the sample data.
+
+PANTRY_DEV=1 allows stand-ins (memory storage, scripted model) for local work.
+Without it every setting below is required, so a deployment can't silently run
+on stand-ins.
+
+    PANTRY_EDGE_KEY            shared with API Management
+    PANTRY_CONFIRM_SECRET      signs order confirmations; same on every instance
+    PANTRY_DB_CONNINFO         e.g. "host=... dbname=... user=... sslmode=require"
+    PANTRY_LAKEBASE_ENDPOINT   projects/<id>/branches/<id>/endpoints/<id>
+    PANTRY_GATEWAY_URL, _TOKEN, PANTRY_MODEL_FAST, PANTRY_MODEL_REASONING
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from dataclasses import replace
+
+from fastapi import FastAPI
+
+from pantry_agent.adapters.http.app import create_app
+from pantry_agent.adapters.memory.orders import MemoryOrderGateway
+from pantry_agent.adapters.memory.repos import sample_ports
+from pantry_agent.core.graph import Deps, build_graph
+from pantry_agent.core.orders import Confirmations
+from pantry_agent.core.session import AgentSession
+
+
+def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
+    dev = env.get("PANTRY_DEV") == "1"
+
+    def required(name: str, dev_default: str) -> str:
+        if value := env.get(name):
+            return value
+        if dev:
+            return dev_default
+        raise RuntimeError(f"{name} is not set")
+
+    edge_key = required("PANTRY_EDGE_KEY", "local-development-key")
+    secret = required("PANTRY_CONFIRM_SECRET", "local-development-secret").encode()
+    ports, used_tokens = sample_ports(), None
+
+    if env.get("PANTRY_DB_CONNINFO") or not dev:
+        from pantry_agent.adapters.databricks import lakebase
+
+        endpoint = env.get("PANTRY_LAKEBASE_ENDPOINT")
+        password = None
+        if endpoint:
+            from pantry_agent.adapters.databricks.credentials import lakebase_password
+
+            password = lakebase_password(endpoint)
+        pool = lakebase.make_pool(required("PANTRY_DB_CONNINFO", ""), password)
+        ports = replace(
+            ports, pantry=lakebase.LakebasePantry(pool), profiles=lakebase.LakebaseProfiles(pool)
+        )
+        used_tokens = lakebase.LakebaseUsedTokens(pool)
+        saver = lakebase.checkpointer(pool)
+    else:
+        from langgraph.checkpoint.memory import InMemorySaver
+
+        saver = InMemorySaver()
+
+    if env.get("PANTRY_GATEWAY_URL") or not dev:
+        from pantry_agent.adapters.gateway.client import GatewayChat
+        from pantry_agent.core.llm_model import LLMModel
+
+        model = LLMModel(GatewayChat.from_env(env))
+    else:
+        from pantry_agent.adapters.memory.scripted_model import ScriptedModel
+
+        model = ScriptedModel()
+
+    deps = Deps(ports, model, MemoryOrderGateway(), Confirmations(secret, used_tokens))
+    return create_app(AgentSession(build_graph(deps, saver)), edge_key)
+
+
+def main() -> None:
+    import uvicorn
+
+    port = int(os.environ.get("DATABRICKS_APP_PORT") or os.environ.get("PORT") or 8000)
+    dev = os.environ.get("PANTRY_DEV") == "1"
+    # Development listens on this machine only.
+    uvicorn.run(build_app(), host="127.0.0.1" if dev else "0.0.0.0", port=port)
+
+
+if __name__ == "__main__":
+    main()

@@ -275,3 +275,30 @@ Tested against local Postgres 16; **not yet against a Lakebase instance.**
 - Two messages from one customer at the same moment could overwrite each other's pantry change.
 - A stored conversation includes the confirmation token; keep database access restricted.
 - Catalog, price and stock still come from sample data (synced tables come with real feeds).
+
+## Step 9b: Web server for Databricks Apps
+
+**Hosting changed.** Databricks now recommends against Model Serving for new agents. Chosen
+instead: our own FastAPI server on Databricks Apps (not the Agent Bricks server, whose request
+format is fixed).
+
+**Built:** `adapters/http/` (server and start-up), streaming in `core/session.py`,
+`setup_database.py`, `app.yaml`, `requirements.txt`, `tests/adapters/test_http.py`.
+Checked: fresh install, real server, local Postgres, HTTP calls. **Not deployed to Databricks.**
+
+| Rule | Why |
+|---|---|
+| Server-Sent Events: progress, screens, text, done | Something appears at once. |
+| `X-Edge-Key` + `X-Customer-Ref` required | Only API Management may say who the customer is. |
+| Without `PANTRY_DEV=1` every setting is required | A deployment can't silently run on stand-ins. |
+| Errors mid-stream give a generic message | No internals leak. |
+
+**To verify on a workspace:** `app.yaml` and `requirements.txt` install; which port variable Apps
+sets; request and streaming time limits; service-principal call from API Management;
+Lakebase sign-in.
+
+**Still open**
+- API Management must *overwrite* `X-Customer-Ref` from the validated login (step 10).
+- Orders are held in each instance's memory until the real order system is connected.
+- No rate limit here (belongs in API Management); two simultaneous messages in one conversation
+  are not serialised.

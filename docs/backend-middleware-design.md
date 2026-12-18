@@ -7,11 +7,17 @@
 
 ## 1. Decisions so far
 
+> **Change 2026-12-18:** Databricks now recommends against Model Serving for new agents
+> ([deploy docs](https://learn.microsoft.com/en-us/azure/databricks/agents/deploy/)). We host our own
+> server on Databricks Apps instead. Where later sections and diagrams say "Model Serving" or
+> "ResponsesAgent", read "FastAPI server on Databricks Apps". APIM calls it with a service
+> principal's OAuth token. Spike S1 becomes: streaming duration and concurrency on Apps.
+
 | Area | Decision | Consequence |
 |---|---|---|
 | Inventory data | Unknown, so design for any source | Availability is a **probability** with a freshness timestamp, never a boolean. Pluggable source adapters. |
 | Cloud | Azure for object storage, Databricks for Delta + Workflows | ADLS Gen2 + Unity Catalog; medallion pipelines on Lakeflow |
-| Serving tier | **Start on Databricks**, keep a hybrid escape hatch | Agent served from Databricks; agent core is host-agnostic (ports & adapters) |
+| Serving tier | **Start on Databricks**, keep a hybrid escape hatch | Our own FastAPI server on **Databricks Apps** (changed 2026-12-18, was Model Serving); agent core is host-agnostic |
 | LLM | Model-agnostic, behind a gateway | All model calls go through Databricks AI Gateway using *logical* model names |
 | Agent framework | LangGraph | Explicit graph, interrupts for human-in-the-loop, Postgres checkpointer |
 | Recipes | Curated catalog, LLM fallback | Generated recipes pass a validator and are labeled as AI-generated |

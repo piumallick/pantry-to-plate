@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
@@ -60,13 +61,38 @@ _ANSWERS = {
 }
 
 
+# Shown after a step finishes, to say what happens next.
+_PROGRESS = {
+    "confirm_pantry": "Looking for recipes...",
+    "check_items": "Comparing nearby stores...",
+    "choose_plan": "Preparing your choice...",
+}
+
+
 class AgentSession:
-    """`thread_id` names a conversation, `customer_ref` comes from the login."""
+    """`thread_id` names a conversation, `customer_ref` comes from the login.
+
+    The stream_* methods yield events as they happen:
+        {"type": "progress", "text": ...}   {"type": "a2ui", "message": ...}
+        {"type": "text", "text": ...}       (always the last one)
+    send_* collect the same events into one Turn.
+
+    Ownership is checked before a stream is returned, so a caller can still
+    answer with an error status.
+    """
 
     def __init__(self, graph: Any) -> None:
         self._graph = graph
 
     def send_text(self, thread_id: str, customer_ref: str, location: GeoPoint, text: str) -> Turn:
+        return _collect(self.stream_text(thread_id, customer_ref, location, text))
+
+    def send_action(self, thread_id: str, customer_ref: str, message: dict) -> Turn:
+        return _collect(self.stream_action(thread_id, customer_ref, message))
+
+    def stream_text(
+        self, thread_id: str, customer_ref: str, location: GeoPoint, text: str
+    ) -> Iterator[dict]:
         config, pending = self._open(thread_id, customer_ref)
         if pending:
             return self._run(Command(resume={"text": text}), config)
@@ -75,18 +101,18 @@ class AgentSession:
         start = {"customer_ref": customer_ref, "location": coarse, "message": text}
         return self._run(start, config)
 
-    def send_action(self, thread_id: str, customer_ref: str, message: dict) -> Turn:
+    def stream_action(self, thread_id: str, customer_ref: str, message: dict) -> Iterator[dict]:
         config, pending = self._open(thread_id, customer_ref)
         try:
             action = _ClientMessage.model_validate(message).action
         except ValidationError:
-            return Turn("Sorry, I couldn't read that.")
+            return _say("Sorry, I couldn't read that.")
         # Buttons on older screens stay visible in a chat; they must not do anything.
         if not pending or action.surfaceId != _surface_id(pending):
-            return Turn("That screen is out of date. Please use the latest one.")
+            return _say("That screen is out of date. Please use the latest one.")
         answer = _ANSWERS.get((pending.value["surface"], action.name))
         if answer is None:
-            return Turn("Sorry, that button doesn't do anything here.")
+            return _say("Sorry, that button doesn't do anything here.")
         return self._run(Command(resume=answer(action.context)), config)
 
     def _open(self, thread_id: str, customer_ref: str):
@@ -97,13 +123,34 @@ class AgentSession:
             raise PermissionError("this conversation belongs to someone else")
         return config, state.interrupts[0] if state.interrupts else None
 
-    def _run(self, value: Any, config: dict) -> Turn:
-        result = self._graph.invoke(value, config)
-        if interrupts := result.get("__interrupt__"):
-            pending = interrupts[0]
-            screen = pending.value
-            return Turn(fallback_text(screen), compose(screen, _surface_id(pending)))
-        return Turn(result.get("reply", ""))
+    def _run(self, value: Any, config: dict) -> Iterator[dict]:
+        yield {"type": "progress", "text": "Working on it..."}
+        for chunk in self._graph.stream(value, config, stream_mode="updates"):
+            for node in chunk:
+                if node in _PROGRESS:
+                    yield {"type": "progress", "text": _PROGRESS[node]}
+        state = self._graph.get_state(config)
+        if state.interrupts:
+            pending = state.interrupts[0]
+            for message in compose(pending.value, _surface_id(pending)):
+                yield {"type": "a2ui", "message": message}
+            yield {"type": "text", "text": fallback_text(pending.value)}
+        else:
+            yield {"type": "text", "text": state.values.get("reply", "")}
+
+
+def _say(text: str) -> Iterator[dict]:
+    yield {"type": "text", "text": text}
+
+
+def _collect(events: Iterator[dict]) -> Turn:
+    text, a2ui = "", []
+    for event in events:
+        if event["type"] == "a2ui":
+            a2ui.append(event["message"])
+        elif event["type"] == "text":
+            text = event["text"]
+    return Turn(text, a2ui)
 
 
 def _surface_id(pending: Any) -> str:

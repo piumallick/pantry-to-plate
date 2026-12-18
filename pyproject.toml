@@ -16,8 +16,12 @@ lakebase = [
     "langgraph-checkpoint-postgres>=3,<4",
     "databricks-sdk>=0.89",
 ]
+http = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.30,<1",
+]
 dev = [
-    "pantry-agent[lakebase]",
+    "pantry-agent[lakebase,http]",
     "pytest>=8",
     "ruff>=0.8",
 ]

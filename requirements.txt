@@ -1,0 +1,2 @@
+# Installed by Databricks Apps. Installs this project with what the server needs.
+.[lakebase,http]

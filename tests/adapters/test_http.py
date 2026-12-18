@@ -1,0 +1,99 @@
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from pantry_agent.adapters.http.main import build_app
+
+KEY = "local-development-key"
+HOME = {"lat": 41.88, "lon": -87.64}
+
+
+@pytest.fixture
+def client():
+    return TestClient(build_app({"PANTRY_DEV": "1"}))
+
+
+def headers(customer="cust-1", key=KEY):
+    return {"X-Edge-Key": key, "X-Customer-Ref": customer}
+
+
+def events(response):
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/event-stream")
+    return [json.loads(x[6:]) for x in response.text.split("\n\n") if x.startswith("data: ")]
+
+
+def say(client, text, customer="cust-1", thread="thread-0001"):
+    return client.post(
+        f"/v1/conversations/{thread}/messages",
+        json={"text": text, "location": HOME},
+        headers=headers(customer),
+    )
+
+
+def press(client, screen, name, context, thread="thread-0001"):
+    action = {
+        "name": name,
+        "surfaceId": screen["surfaceId"],
+        "sourceComponentId": "ok",
+        "timestamp": "2026-12-18T12:00:00Z",
+        "context": context,
+    }
+    return client.post(
+        f"/v1/conversations/{thread}/actions",
+        json={"version": "1.0", "action": action},
+        headers=headers(),
+    )
+
+
+def test_progress_comes_first_then_screen_text_and_done(client):
+    got = events(say(client, "I have garlic"))
+    assert [e["type"] for e in got] == ["progress", "a2ui", "text", "done"]
+
+
+def test_a_button_press_continues_the_conversation(client):
+    screen = events(say(client, "I have garlic"))[1]["message"]["createSurface"]
+    got = events(press(client, screen, "confirm_pantry", {"items": screen["dataModel"]["items"]}))
+    assert "Looking for recipes..." in [e.get("text") for e in got]
+    main = got[-3]["message"]["createSurface"]["components"]
+    assert any(c["component"] == "RecipeCardList" for c in main)
+
+
+@pytest.mark.parametrize(
+    "bad", [{}, headers(key="wrong-key-wrong-key"), {"X-Edge-Key": KEY}, {"X-Customer-Ref": "c"}]
+)
+def test_requests_that_skip_the_edge_are_refused(client, bad):
+    response = client.post(
+        "/v1/conversations/thread-0001/messages",
+        json={"text": "hi", "location": HOME},
+        headers=bad,
+    )
+    assert response.status_code == 401
+
+
+def test_someone_elses_conversation_is_refused(client):
+    say(client, "I have garlic")
+    assert say(client, "hi", customer="intruder").status_code == 403
+
+
+def test_oversized_text_and_odd_ids_are_rejected(client):
+    assert say(client, "x" * 2001).status_code == 422
+    assert say(client, "hi", thread="a b").status_code == 422
+
+
+def test_a_crash_mid_stream_is_reported_without_details(client, monkeypatch):
+    def boom(*_):
+        raise RuntimeError("database password is hunter2")
+
+    monkeypatch.setattr(
+        "pantry_agent.adapters.memory.scripted_model.ScriptedModel.parse_message", boom
+    )
+    response = say(client, "I have garlic")
+    assert [e["type"] for e in events(response)] == ["progress", "error", "done"]
+    assert "hunter2" not in response.text
+
+
+def test_without_dev_mode_missing_settings_stop_the_start():
+    with pytest.raises(RuntimeError, match="PANTRY_EDGE_KEY"):
+        build_app({})

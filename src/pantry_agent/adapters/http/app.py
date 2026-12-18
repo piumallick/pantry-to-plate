@@ -1,0 +1,88 @@
+"""HTTP interface. Answers arrive as Server-Sent Events, one JSON object each.
+
+    POST /v1/conversations/{id}/messages   {"text": ..., "location": {"lat", "lon"}}
+    POST /v1/conversations/{id}/actions    an A2UI 1.0 client "action" message
+
+Trust: the server never sees customer logins. The edge (API Management) checks
+the login, then sets X-Customer-Ref, replacing anything the client sent, and
+proves it is the edge with X-Edge-Key. Both headers are required.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+from collections.abc import Iterator
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Path
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from pantry_agent.core.ports import GeoPoint
+from pantry_agent.core.session import AgentSession
+
+log = logging.getLogger(__name__)
+
+ThreadId = Path(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+
+
+class Message(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    location: GeoPoint
+
+
+def create_app(session: AgentSession, edge_key: str) -> FastAPI:
+    if len(edge_key) < 16:
+        raise ValueError("edge key is missing or too short")
+    app = FastAPI(title="Pantry agent", docs_url=None, redoc_url=None, openapi_url=None)
+
+    def customer(
+        x_edge_key: str = Header(default=""), x_customer_ref: str = Header(default="")
+    ) -> str:
+        if not hmac.compare_digest(x_edge_key.encode(), edge_key.encode()):
+            raise HTTPException(401, "not from the edge")
+        if not 1 <= len(x_customer_ref) <= 128:
+            raise HTTPException(401, "no customer")
+        return x_customer_ref
+
+    def respond(start) -> StreamingResponse:
+        try:
+            events = start()
+        except PermissionError:
+            raise HTTPException(403, "not your conversation") from None
+        return StreamingResponse(
+            _sse(events),
+            media_type="text/event-stream",
+            # Stop proxies from holding events back until the end.
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @app.get("/healthz")
+    def healthz() -> dict:
+        return {"ok": True}
+
+    @app.post("/v1/conversations/{thread_id}/messages")
+    def messages(
+        body: Message, thread_id: str = ThreadId, who: str = Depends(customer)
+    ) -> StreamingResponse:
+        return respond(lambda: session.stream_text(thread_id, who, body.location, body.text))
+
+    @app.post("/v1/conversations/{thread_id}/actions")
+    def actions(
+        body: dict, thread_id: str = ThreadId, who: str = Depends(customer)
+    ) -> StreamingResponse:
+        return respond(lambda: session.stream_action(thread_id, who, body))
+
+    return app
+
+
+def _sse(events: Iterator[dict]) -> Iterator[str]:
+    try:
+        for event in events:
+            yield f"data: {json.dumps(event)}\n\n"
+    except Exception:
+        # The status line has already gone out, so report the failure in-band.
+        log.exception("turn failed")
+        yield f"data: {json.dumps({'type': 'error', 'text': 'Something went wrong.'})}\n\n"
+    yield f"data: {json.dumps({'type': 'done'})}\n\n"

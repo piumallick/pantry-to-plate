@@ -1,0 +1,20 @@
+# Databricks Apps configuration. NOT YET DEPLOYED OR VERIFIED against a workspace.
+# `valueFrom` names resources (secrets) that you add to the app in the workspace.
+command: ["python", "-m", "pantry_agent.adapters.http.main"]
+env:
+  - name: PANTRY_EDGE_KEY
+    valueFrom: edge-key
+  - name: PANTRY_CONFIRM_SECRET
+    valueFrom: confirm-secret
+  - name: PANTRY_GATEWAY_TOKEN
+    valueFrom: gateway-token
+  - name: PANTRY_GATEWAY_URL
+    value: "https://<workspace-host>/ai-gateway/mlflow/v1"
+  - name: PANTRY_MODEL_FAST
+    value: "<model service name>"
+  - name: PANTRY_MODEL_REASONING
+    value: "<model service name>"
+  - name: PANTRY_DB_CONNINFO
+    value: "host=<lakebase host> dbname=<database> user=<app client id> sslmode=require"
+  - name: PANTRY_LAKEBASE_ENDPOINT
+    value: "projects/<id>/branches/<id>/endpoints/<id>"

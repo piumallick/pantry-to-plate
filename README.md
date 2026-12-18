@@ -30,3 +30,12 @@ python3 -m venv .venv
 | `src/pantry_agent/adapters/` | Sample metro (in memory) and model gateway client |
 
 To use a real model, copy `.env.example` to `.env` and run `examples/step8_live_check.py`.
+
+## Run the server locally
+
+```bash
+PANTRY_DEV=1 .venv/bin/python -m pantry_agent.adapters.http.main
+```
+
+Listens on 127.0.0.1:8000 with memory storage and the scripted model. Requests need the headers
+`X-Edge-Key: local-development-key` and `X-Customer-Ref: <any id>`.
