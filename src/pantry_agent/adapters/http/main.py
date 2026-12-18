@@ -12,6 +12,7 @@ on stand-ins.
     PANTRY_MAPS_KEY            Azure Maps subscription key
     PANTRY_LAKEBASE_ENDPOINT   projects/<id>/branches/<id>/endpoints/<id>
     PANTRY_GATEWAY_URL, _TOKEN, PANTRY_MODEL_FAST, PANTRY_MODEL_REASONING
+    PANTRY_SEARCH_INDEX        optional: AI Search index for recipes (catalog.schema.name)
 """
 
 from __future__ import annotations
@@ -47,6 +48,13 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
     if env.get("PANTRY_MAPS_KEY") or not dev:
         maps = AzureMapsTravel(required("PANTRY_MAPS_KEY", ""), fallback=ports.travel)
         ports = replace(ports, travel=maps)
+
+    if env.get("PANTRY_SEARCH_INDEX"):
+        from pantry_agent.adapters.databricks.recipe_search import AISearchRecipes
+
+        ports = replace(ports, search=AISearchRecipes.from_env(env))
+    elif not dev:
+        ports = replace(ports, search=None)  # optional; never the stand-in
 
     if env.get("PANTRY_DB_CONNINFO") or not dev:
         from pantry_agent.adapters.databricks import lakebase

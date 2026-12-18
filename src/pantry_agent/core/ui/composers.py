@@ -79,7 +79,10 @@ def _recipes(screen: dict):
         "selected": _bind("/selected"),
     }
     buttons = [_button("ok", "Cook this", "pick_recipe", {"recipe_id": _bind("/selected")})]
-    return "What would you like to cook?", main, buttons, data
+    title = "What would you like to cook?"
+    if screen.get("missed"):
+        title = "I couldn't find that. How about one of these?"
+    return title, main, buttons, data
 
 
 def _sides(screen: dict):

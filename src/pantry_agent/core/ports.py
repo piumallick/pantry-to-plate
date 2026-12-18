@@ -88,6 +88,12 @@ class RecipeRepo(Protocol):
     def sides(self, recipe_id: str) -> Sequence[Recipe]: ...
 
 
+class RecipeSearch(Protocol):
+    def search(self, text: str, limit: int) -> Sequence[str] | None:
+        """Ids of recipes that fit the words, best first. None if search is unavailable."""
+        ...
+
+
 class StoreRepo(Protocol):
     def nearby(self, origin: GeoPoint, limit: int) -> Sequence[Store]: ...
 
@@ -138,3 +144,4 @@ class Ports:
     orders: OrderOptionsProvider
     pantry: PantryRepo
     profiles: ProfileRepo
+    search: RecipeSearch | None = None

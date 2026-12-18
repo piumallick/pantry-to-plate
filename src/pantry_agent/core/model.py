@@ -26,6 +26,8 @@ class ParsedMessage(BaseModel):
     intent: Literal["pantry", "recipes", "other"]
     items: tuple[ParsedItem, ...] = ()
     max_time_min: int | None = None
+    # What they fancy, e.g. "something creamy"; empty if they didn't say.
+    craving: str = Field(default="", max_length=200)
 
 
 class ModelError(RuntimeError):

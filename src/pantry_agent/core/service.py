@@ -24,6 +24,8 @@ from pantry_agent.core.domain.substitutions import Substitution, pantry_substitu
 from pantry_agent.core.ports import Channel, GeoPoint, Ports
 
 NEAREST_STORES = 10
+# More than we show: allergen and time filters remove some.
+SEARCH_LIMIT = 20
 
 
 @dataclass(frozen=True)
@@ -62,12 +64,24 @@ def safe_sides(ports: Ports, customer_ref: str, recipe_id: str) -> list[Recipe]:
     return [r for r in ports.recipes.sides(recipe_id) if is_safe(r, avoid, ontology)]
 
 
+def search_recipes(ports: Ports, craving: str) -> Sequence[str] | None:
+    """Recipe ids that fit what the user fancies. None: nothing to narrow by."""
+    if not craving or ports.search is None:
+        return None
+    return ports.search.search(craving, SEARCH_LIMIT)
+
+
 def suggest_recipes(
-    ports: Ports, customer_ref: str, *, max_time_min: int | None = None
+    ports: Ports,
+    customer_ref: str,
+    *,
+    max_time_min: int | None = None,
+    only: Collection[str] | None = None,
 ) -> list[RecipeMatch]:
+    """only: limit to these recipe ids. Ids we don't hold are ignored."""
     profile = ports.profiles.get(customer_ref)
     return recommend_recipes(
-        ports.recipes.all(),
+        [r for r in ports.recipes.all() if only is None or r.id in only],
         ports.pantry.get(customer_ref),
         ports.catalog.ontology(),
         avoid=profile.avoid,

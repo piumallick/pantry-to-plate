@@ -117,6 +117,16 @@ curl -sN "$APP_URL/api/v1/conversations/checklist-0001/messages" \
 
 The sample stores are around Chicago, so keep that location.
 
+## 5b. Recipe search (optional; Databricks AI Search, formerly Vector Search)
+
+- [ ] In a Databricks notebook with the repository installed (`%pip install ".[search]"`), set the
+      names at the top of `deploy/databricks/recipe_index.py` and run it
+- [ ] Add the index to the app as a resource (permission: can select), uncomment
+      `PANTRY_SEARCH_INDEX` in `app.yaml`, redeploy
+
+**Check:** "cook something with rice" lists rice dishes first; the app logs show no "Recipe search
+failed" warning. The package calls, the table property and the permissions are untested.
+
 ## 6. The front door (API Management)
 
 - [ ] Create API Management (**not** the Consumption tier)
@@ -148,7 +158,6 @@ The sample stores are around Chicago, so keep that location.
 
 - Sample catalog, stores, prices, stock and order system
 - No payment step
-- A failed token request in the API Management policy is not handled cleanly
 - Screens don't say when travel times are estimates
 - Saved conversations are never deleted (set a retention period)
 - Secrets have no rotation plan

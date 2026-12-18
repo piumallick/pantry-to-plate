@@ -64,6 +64,14 @@
           </set-header>
           <set-body>grant_type=client_credentials&amp;scope=all-apis</set-body>
         </send-request>
+        <!-- No token, no call: don't forward a request that can only be refused. -->
+        <choose>
+          <when condition='@(((IResponse)context.Variables["tokenResponse"]).StatusCode != 200)'>
+            <return-response>
+              <set-status code="502" reason="Bad Gateway" />
+            </return-response>
+          </when>
+        </choose>
         <set-variable name="dbx" value='@((string)((IResponse)context.Variables["tokenResponse"]).Body.As&lt;JObject&gt;()["access_token"])' />
         <!-- tokens last an hour; refresh well before -->
         <cache-store-value key="pantry-databricks-token" value='@((string)context.Variables["dbx"])' duration="3000" />

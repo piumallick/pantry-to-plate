@@ -332,3 +332,20 @@ precomputed; the hash is unkeyed, so guessable subjects could be matched to ids.
   Clients still call `/v1/...` on APIM.
 - The customer id is now a keyed hash (HMAC, `pantry-customer-ref-key`), replacing the unkeyed
   one noted as open above.
+
+## Step 9c: recipe search by meaning
+
+**Built:** `RecipeSearch` port, `adapters/databricks/recipe_search.py` (Databricks AI Search,
+formerly Vector Search), `deploy/databricks/recipe_index.py`, a keyword stand-in for local work.
+**Tested against fakes only.**
+
+| Rule | Why |
+|---|---|
+| Search returns ids only; recipes come from our catalog | A stale index can't invent or alter a recipe. |
+| Allergen, time and pantry ranking run after search | Safety never depends on a similarity score. |
+| Search down or not set up: suggest as before | It is a nicety, not a dependency. |
+| Nothing fits: say so, then show other recipes | No pretending a match. |
+| Only the few words describing the dish are searched | Not the whole message. |
+
+**Also:** API Management now returns 502 if it can't get a Databricks token.
+**Still open:** no timeout of our own on search calls; the index is refreshed by hand.

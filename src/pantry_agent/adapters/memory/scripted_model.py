@@ -27,7 +27,9 @@ class ScriptedModel:
             items = tuple(i for p in parts if (i := self._item(p, known_names)))
             return ParsedMessage(intent="pantry", items=items, max_time_min=max_time)
         if re.search(r"\b(cook|recipe|recipes|dinner|make)\b", lowered):
-            return ParsedMessage(intent="recipes", max_time_min=max_time)
+            wanted = re.search(r"something (.+?)(?: in \d+| for \w+|[.?!,]|$)", lowered)
+            craving = wanted[1] if wanted else ""
+            return ParsedMessage(intent="recipes", max_time_min=max_time, craving=craving)
         return ParsedMessage(intent="other")
 
     def _item(self, part: str, known_names: list[str]) -> ParsedItem | None:

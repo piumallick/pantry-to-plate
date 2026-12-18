@@ -10,6 +10,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+search = ["databricks-ai-search>=0.83"]
 lakebase = [
     "psycopg[binary]>=3.2,<4",
     "psycopg-pool>=3.2,<4",

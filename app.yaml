@@ -20,3 +20,6 @@ env:
     value: "host=<lakebase host> dbname=<database> user=<app client id> sslmode=require"
   - name: PANTRY_LAKEBASE_ENDPOINT
     value: "projects/<id>/branches/<id>/endpoints/<id>"
+  # Optional: recipe search by meaning. Add the index as an app resource, then uncomment.
+  # - name: PANTRY_SEARCH_INDEX
+  #   valueFrom: vector-search-index

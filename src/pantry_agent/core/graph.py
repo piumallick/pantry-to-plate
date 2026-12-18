@@ -46,6 +46,7 @@ from pantry_agent.core.service import (
     plan_shopping,
     safe_sides,
     safe_substitutions,
+    search_recipes,
     suggest_recipes,
 )
 
@@ -60,6 +61,8 @@ class State(TypedDict, total=False):
     # Built up during the conversation.
     parsed_items: list[dict]
     max_time_min: int | None
+    craving: str
+    craving_missed: bool
     recipes: list[dict]
     recipe_id: str | None
     side_ids: list[str]
@@ -106,7 +109,11 @@ def build_graph(deps: Deps, checkpointer: Any):
         except ModelError:
             busy = "I'm having trouble understanding messages right now. Please try again."
             return Command(goto=END, update={"reply": busy})
-        update: dict = {"max_time_min": parsed.max_time_min, "reply": ""}
+        update: dict = {
+            "max_time_min": parsed.max_time_min,
+            "craving": parsed.craving,
+            "reply": "",
+        }
         if parsed.intent == "pantry" and parsed.items:
             update["parsed_items"] = [i.model_dump() for i in parsed.items]
             return Command(goto="confirm_pantry", update=update)
@@ -156,16 +163,25 @@ def build_graph(deps: Deps, checkpointer: Any):
         return Command(goto=next_node, update={"denied": denied})
 
     def suggest(state: State) -> Command:
-        matches = suggest_recipes(
-            ports, state["customer_ref"], max_time_min=state.get("max_time_min")
-        )
+        customer, limit = state["customer_ref"], state.get("max_time_min")
+        found = search_recipes(ports, state.get("craving", ""))
+        matches = suggest_recipes(ports, customer, max_time_min=limit, only=found)
+        missed = found is not None and not matches
+        if missed:  # say so, and show what we do have
+            matches = suggest_recipes(ports, customer, max_time_min=limit)
         if not matches:
             return Command(goto=END, update={"reply": "I don't have a recipe that fits."})
         cards = [views.recipe_card(m) for m in matches]
-        return Command(goto="pick_recipe", update={"recipes": cards})
+        return Command(goto="pick_recipe", update={"recipes": cards, "craving_missed": missed})
 
     def pick_recipe(state: State) -> Command:
-        answer = interrupt({"surface": "RecipeCardList", "recipes": state["recipes"]})
+        answer = interrupt(
+            {
+                "surface": "RecipeCardList",
+                "recipes": state["recipes"],
+                "missed": state.get("craving_missed", False),
+            }
+        )
         if (command := typed(answer)) is not None:
             return command
         chosen = answer.get("recipe_id") if isinstance(answer, dict) else None

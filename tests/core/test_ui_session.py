@@ -200,3 +200,15 @@ def test_allergen_side_and_swap_are_never_offered():
     app.data["selected"] = "rcp:saffron_chicken_rice"
     app.press("pick_recipe")
     assert app.kind != "SidesCarousel"  # the only side is yogurt-based
+
+
+def test_a_craving_narrows_the_recipe_list():
+    everything = {r["title"] for r in App().say("what can I cook for dinner?").data["recipes"]}
+    narrowed = {r["title"] for r in App().say("cook something with rice").data["recipes"]}
+    assert narrowed and narrowed < everything
+
+
+def test_a_craving_nothing_fits_is_admitted():
+    app = App().say("cook something purple")
+    assert "couldn't find that" in json.dumps(app.surface)
+    assert app.data["recipes"]

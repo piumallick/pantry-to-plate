@@ -92,3 +92,8 @@ def test_backend_calls_go_under_api():
     """Databricks Apps refuses token calls elsewhere, so the app's routes live there too."""
     base = next(POLICY.iter("set-backend-service")).get("base-url")
     assert base.endswith("/api")
+
+
+def test_a_refused_token_request_stops_the_call():
+    refused = [w for w in POLICY.iter("when") if "StatusCode != 200" in w.get("condition")]
+    assert refused and refused[0].find("return-response/set-status").get("code") == "502"

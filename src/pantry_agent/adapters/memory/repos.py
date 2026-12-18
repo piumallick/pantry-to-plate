@@ -54,6 +54,20 @@ class MemoryRecipes:
         return [self.get(side) for side in data.PAIRINGS.get(recipe_id, ())]
 
 
+class KeywordSearch:
+    """Stand-in for search by meaning: counts shared words."""
+
+    def search(self, text, limit):
+        words = set(text.lower().split())
+        scored = []
+        for recipe in data.RECIPES:
+            names = [i.ingredient_id.split(":")[-1] for i in recipe.ingredients]
+            document = " ".join([recipe.title, *names]).lower().replace("_", " ")
+            if score := len(words & set(document.split())):
+                scored.append((-score, recipe.id))
+        return [recipe_id for _, recipe_id in sorted(scored)][:limit]
+
+
 class MemoryStores:
     def nearby(self, origin: GeoPoint, limit: int) -> Sequence[Store]:
         return sorted(data.STORES, key=lambda s: _km(origin, s.location))[:limit]
@@ -160,4 +174,5 @@ def sample_ports() -> Ports:
         orders=MemoryOrderOptions(),
         pantry=MemoryPantry(),
         profiles=MemoryProfiles(),
+        search=KeywordSearch(),
     )
