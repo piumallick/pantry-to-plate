@@ -302,3 +302,24 @@ Lakebase sign-in.
 - Orders are held in each instance's memory until the real order system is connected.
 - No rate limit here (belongs in API Management); two simultaneous messages in one conversation
   are not serialised.
+
+## Step 10: Azure front door and Azure Maps
+
+**Built:** `edge/apim-policy.xml`, `adapters/azure/maps.py`, `tests/adapters/test_azure.py`.
+**Tested against fakes only:** no API Management or Maps account has been used.
+
+| Rule | Why |
+|---|---|
+| APIM validates the login, then overwrites customer id, edge key and authorization | A client can't pose as someone else. |
+| Customer id is a hash of the login subject | The agent never sees the retailer's id. |
+| 30 requests a minute per customer | Limits abuse and model cost. |
+| APIM swaps the customer token for a service principal token, cached 50 min | Databricks only accepts its own identities. |
+| `buffer-response="false"` | Events arrive as produced. |
+| Maps down or unroutable: straight-line estimate, not cached | A plan beats an error. |
+| Matrix cached 30 min per rounded origin | Fewer calls; traffic ages. |
+
+**To verify:** the policy loads in APIM; the `all-apis` token scope and `subscription-key` header
+name (not stated on the pages read); Maps cost per request.
+
+**Still open:** the screen doesn't say when times are estimates; store-to-store times are not
+precomputed; the hash is unkeyed, so guessable subjects could be matched to ids.

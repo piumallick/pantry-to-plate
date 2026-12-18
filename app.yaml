@@ -6,6 +6,8 @@ env:
     valueFrom: edge-key
   - name: PANTRY_CONFIRM_SECRET
     valueFrom: confirm-secret
+  - name: PANTRY_MAPS_KEY
+    valueFrom: maps-key
   - name: PANTRY_GATEWAY_TOKEN
     valueFrom: gateway-token
   - name: PANTRY_GATEWAY_URL

@@ -9,6 +9,7 @@ on stand-ins.
     PANTRY_EDGE_KEY            shared with API Management
     PANTRY_CONFIRM_SECRET      signs order confirmations; same on every instance
     PANTRY_DB_CONNINFO         e.g. "host=... dbname=... user=... sslmode=require"
+    PANTRY_MAPS_KEY            Azure Maps subscription key
     PANTRY_LAKEBASE_ENDPOINT   projects/<id>/branches/<id>/endpoints/<id>
     PANTRY_GATEWAY_URL, _TOKEN, PANTRY_MODEL_FAST, PANTRY_MODEL_REASONING
 """
@@ -21,6 +22,7 @@ from dataclasses import replace
 
 from fastapi import FastAPI
 
+from pantry_agent.adapters.azure.maps import AzureMapsTravel
 from pantry_agent.adapters.http.app import create_app
 from pantry_agent.adapters.memory.orders import MemoryOrderGateway
 from pantry_agent.adapters.memory.repos import sample_ports
@@ -42,6 +44,9 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
     edge_key = required("PANTRY_EDGE_KEY", "local-development-key")
     secret = required("PANTRY_CONFIRM_SECRET", "local-development-secret").encode()
     ports, used_tokens = sample_ports(), None
+    if env.get("PANTRY_MAPS_KEY") or not dev:
+        maps = AzureMapsTravel(required("PANTRY_MAPS_KEY", ""), fallback=ports.travel)
+        ports = replace(ports, travel=maps)
 
     if env.get("PANTRY_DB_CONNINFO") or not dev:
         from pantry_agent.adapters.databricks import lakebase

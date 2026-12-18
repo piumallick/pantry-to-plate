@@ -1,0 +1,77 @@
+<!--
+  Azure API Management policy for the agent API. NOT YET TRIED ON A REAL INSTANCE.
+
+  Expose only the two POST operations under /v1/conversations/ in APIM.
+  Named values to create (mark the secrets as secret):
+    pantry-openid-config   the retailer login's OpenID configuration URL
+    pantry-audience        the audience its tokens carry
+    pantry-backend-url     the Databricks App URL
+    databricks-host        adb-....azuredatabricks.net
+    databricks-basic-auth  base64("client-id:client-secret") of a service principal
+                           that may use the app
+    pantry-edge-key        same value as PANTRY_EDGE_KEY
+  Needs a tier other than Consumption (rate-limit-by-key and streaming).
+-->
+<policies>
+  <inbound>
+    <base />
+    <validate-jwt header-name="Authorization" require-scheme="Bearer" output-token-variable-name="jwt">
+      <openid-config url="{{pantry-openid-config}}" />
+      <audiences>
+        <audience>{{pantry-audience}}</audience>
+      </audiences>
+    </validate-jwt>
+    <!-- A login without a subject can't be told apart from another: refuse it. -->
+    <choose>
+      <when condition='@(string.IsNullOrEmpty(((Jwt)context.Variables["jwt"]).Subject))'>
+        <return-response>
+          <set-status code="401" reason="Unauthorized" />
+        </return-response>
+      </when>
+    </choose>
+    <rate-limit-by-key calls="30" renewal-period="60" counter-key='@(((Jwt)context.Variables["jwt"]).Subject)' />
+
+    <!-- override: whatever the client sent in these headers is thrown away. -->
+    <set-header name="X-Customer-Ref" exists-action="override">
+      <value>@(BitConverter.ToString(System.Security.Cryptography.SHA256.Create().ComputeHash(System.Text.Encoding.UTF8.GetBytes(((Jwt)context.Variables["jwt"]).Subject))).Replace("-", ""))</value>
+    </set-header>
+    <set-header name="X-Edge-Key" exists-action="override">
+      <value>{{pantry-edge-key}}</value>
+    </set-header>
+
+    <!-- Databricks only accepts its own tokens: swap the customer's for ours. -->
+    <cache-lookup-value key="pantry-databricks-token" variable-name="dbx" />
+    <choose>
+      <when condition='@(!context.Variables.ContainsKey("dbx"))'>
+        <send-request mode="new" response-variable-name="tokenResponse" timeout="10" ignore-error="false">
+          <set-url>https://{{databricks-host}}/oidc/v1/token</set-url>
+          <set-method>POST</set-method>
+          <set-header name="Authorization" exists-action="override">
+            <value>Basic {{databricks-basic-auth}}</value>
+          </set-header>
+          <set-header name="Content-Type" exists-action="override">
+            <value>application/x-www-form-urlencoded</value>
+          </set-header>
+          <set-body>grant_type=client_credentials&amp;scope=all-apis</set-body>
+        </send-request>
+        <set-variable name="dbx" value='@((string)((IResponse)context.Variables["tokenResponse"]).Body.As&lt;JObject&gt;()["access_token"])' />
+        <!-- tokens last an hour; refresh well before -->
+        <cache-store-value key="pantry-databricks-token" value='@((string)context.Variables["dbx"])' duration="3000" />
+      </when>
+    </choose>
+    <set-header name="Authorization" exists-action="override">
+      <value>@("Bearer " + (string)context.Variables["dbx"])</value>
+    </set-header>
+    <set-backend-service base-url="{{pantry-backend-url}}" />
+  </inbound>
+  <backend>
+    <!-- buffer-response="false" lets events reach the app as they are produced. -->
+    <forward-request timeout="120" buffer-response="false" />
+  </backend>
+  <outbound>
+    <base />
+  </outbound>
+  <on-error>
+    <base />
+  </on-error>
+</policies>
