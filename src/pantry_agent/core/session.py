@@ -47,7 +47,10 @@ def _ticked(context: dict, key: str, flag: str) -> list:
 # (screen, button) -> the answer the graph expects. Anything else is ignored.
 _ANSWERS = {
     ("PantryConfirm", "confirm_pantry"): lambda c: {
+        # No list at all is a broken message, not an emptied pantry.
         "items": [r for r in _rows(c, "items") if r.get("include", True)]
+        if isinstance(c.get("items"), list)
+        else None
     },
     ("RecipeCardList", "pick_recipe"): lambda c: {"recipe_id": c.get("recipe_id")},
     ("SidesCarousel", "choose_sides"): lambda c: {"side_ids": c.get("side_ids")},

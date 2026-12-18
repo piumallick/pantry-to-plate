@@ -64,6 +64,7 @@ class State(TypedDict, total=False):
     craving: str
     photo_names: list[str]
     from_photo: bool
+    pantry_mode: str  # where the rows to confirm come from: add, saved or history
     craving_missed: bool
     recipes: list[dict]
     recipe_id: str | None
@@ -116,6 +117,7 @@ def build_graph(deps: Deps, checkpointer: Any):
             update = {
                 "parsed_items": list(rows.values()),
                 "photo_names": [],
+                "pantry_mode": "add",
                 "from_photo": True,
                 "reply": "",
             }
@@ -129,10 +131,20 @@ def build_graph(deps: Deps, checkpointer: Any):
             "max_time_min": parsed.max_time_min,
             "craving": parsed.craving,
             "from_photo": False,
+            "pantry_mode": "add",
             "reply": "",
         }
         if parsed.intent == "pantry" and parsed.items:
             update["parsed_items"] = [i.model_dump() for i in parsed.items]
+            return Command(goto="confirm_pantry", update=update)
+        if parsed.intent in ("saved", "history"):
+            if not rows_on_file(parsed.intent, state["customer_ref"]):
+                empty = {
+                    "saved": "Your saved pantry is empty. Tell me what you have.",
+                    "history": "I found no recent purchases to add.",
+                }
+                return Command(goto=END, update={"reply": empty[parsed.intent]})
+            update["pantry_mode"] = parsed.intent
             return Command(goto="confirm_pantry", update=update)
         if parsed.intent == "recipes":
             # A new request: forget the earlier choice and answers.
@@ -146,22 +158,62 @@ def build_graph(deps: Deps, checkpointer: Any):
             return Command(goto="suggest", update=update)
         return Command(goto=END, update={"reply": HELP})
 
-    def confirm_pantry(state: State) -> Command:
+    def rows_on_file(mode: str, customer: str) -> list[dict]:
+        """Rows for the saved list, or for things bought lately."""
+        ontology = ports.catalog.ontology()
+        if mode == "saved":
+            return [
+                views.pantry_row(
+                    i.ingredient_id,
+                    ontology[i.ingredient_id].name,
+                    i.quantity.amount if i.quantity else None,
+                    i.quantity.unit if i.quantity else None,
+                )
+                for i in ports.pantry.get(customer)
+                if i.ingredient_id in ontology
+            ]
+        if ports.history is None:
+            return []
+        rows = {}
+        for bought in ports.history.recent(customer):
+            if bought.ingredient_id in ontology and bought.ingredient_id not in rows:
+                amount = bought.quantity.amount if bought.quantity else None
+                unit = bought.quantity.unit if bought.quantity else None
+                name = ontology[bought.ingredient_id].name
+                row = views.pantry_row(bought.ingredient_id, name, amount, unit)
+                when = "today" if bought.days_ago == 0 else f"{bought.days_ago} days ago"
+                # Buying it doesn't mean it's still there, so the user has to tick it.
+                rows[bought.ingredient_id] = row | {"note": f"bought {when}", "include": False}
+        return list(rows.values())
+
+    def typed_rows(parsed_items: list[dict]) -> tuple[list[dict], list[str]]:
         known = names()
         found, unknown = [], []
-        for raw in state["parsed_items"]:
+        for raw in parsed_items:
             item = ParsedItem(**raw)
             ingredient_id = known.get(item.name.lower())
             if ingredient_id is None:
                 unknown.append(item.name)  # never guess an ingredient
                 continue
             found.append(views.pantry_row(ingredient_id, item.name, item.amount, _unit(item.unit)))
-        answer = interrupt({"surface": "PantryConfirm", "items": found, "unknown": unknown})
+        return found, unknown
+
+    def confirm_pantry(state: State) -> Command:
+        mode = state.get("pantry_mode", "add")
+        if mode == "add":
+            found, unknown = typed_rows(state["parsed_items"])
+        else:
+            found, unknown = rows_on_file(mode, state["customer_ref"]), []
+        answer = interrupt(
+            {"surface": "PantryConfirm", "items": found, "unknown": unknown, "mode": mode}
+        )
         if (command := typed(answer)) is not None:
             return command
 
         try:  # the user may have edited amounts or unticked rows
-            source = PantrySource.PHOTO if state.get("from_photo") else PantrySource.CHAT
+            source = {"saved": PantrySource.MANUAL, "history": PantrySource.LOYALTY}.get(
+                mode, PantrySource.PHOTO if state.get("from_photo") else PantrySource.CHAT
+            )
             saved = [_pantry_item(row, source) for row in answer["items"]]
         except (AttributeError, KeyError, TypeError, ValueError, ValidationError):
             return Command(goto="confirm_pantry")
@@ -170,8 +222,22 @@ def build_graph(deps: Deps, checkpointer: Any):
             return Command(goto="confirm_pantry")
 
         customer = state["customer_ref"]
-        merged = {i.ingredient_id: i for i in ports.pantry.get(customer)}
-        merged |= {i.ingredient_id: i for i in saved}
+        before = {i.ingredient_id: i for i in ports.pantry.get(customer)}
+        if mode == "saved":
+            # The screen showed the whole list: what comes back is the list.
+            merged = {}
+            for item in saved:
+                old = before.get(item.ingredient_id)
+                # Untouched rows keep how we learned of them.
+                merged[item.ingredient_id] = old if old and old.quantity == item.quantity else item
+        else:
+            merged = dict(before)
+            for item in saved:
+                old = before.get(item.ingredient_id)
+                # "I have rice" shouldn't erase the amount we already know.
+                if old and item.quantity is None:
+                    item = item.model_copy(update={"quantity": old.quantity})
+                merged[item.ingredient_id] = item
         ports.pantry.save(customer, list(merged.values()))
 
         # Already cooking something? Re-check it rather than starting over.

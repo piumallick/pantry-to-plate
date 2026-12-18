@@ -24,6 +24,10 @@ class ScriptedModel:
         time = re.search(r"(\d+)\s*min", lowered)
         max_time = int(time.group(1)) if time else None
 
+        if re.search(r"\b(my pantry|saved (pantry|list))\b", lowered):
+            return ParsedMessage(intent="saved")
+        if re.search(r"\b(purchases|i bought|did i buy)\b", lowered):
+            return ParsedMessage(intent="history")
         listing = re.search(r"\b(?:i have|i've got|i got)\b(.*)", lowered)
         if listing:
             parts = re.split(r",|\band\b|[.;?!]", listing.group(1))

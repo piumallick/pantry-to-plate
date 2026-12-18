@@ -20,6 +20,8 @@ const CHIPS = [
   "I have 2 lb chicken thighs, some rice and garlic",
   "What can I cook in 30 minutes?",
   "Cook something with rice",
+  "Add from my recent purchases",
+  "Show my saved pantry",
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -72,7 +74,7 @@ function setActive(surface, active) {
 function remember(action, data, reply) {
   if (action.name === "confirm_pantry") {
     const added = action.context.items.filter((i) => i.include).map((i) => i.name);
-    plan.pantry = [...new Set([...plan.pantry, ...added])];
+    plan.pantry = data.mode === "saved" ? added : [...new Set([...plan.pantry, ...added])];
   } else if (action.name === "pick_recipe") {
     plan = { ...plan, recipe: data.recipes.find((r) => r.id === action.context.recipe_id)?.title, sides: [], option: null, order: null };
   } else if (action.name === "choose_sides") {

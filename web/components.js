@@ -31,7 +31,8 @@ function PantryConfirm(node, model) {
       const unit = h("select", { "aria-label": `Unit for ${row.name}`, onchange: (e) => { row.unit = e.target.value; } },
         Object.entries(UNITS).map(([value, label]) => h("option", { value, selected: value === (row.unit ?? "each") }, label)));
       return h("div", { class: "row" },
-        h("label", { class: "pick" }, check(row, "include", model, `Keep ${row.name}`), h("span", {}, row.name)),
+        h("label", { class: "pick" }, check(row, "include", model, `Keep ${row.name}`),
+          h("span", {}, row.name, row.note && h("small", {}, row.note))),
         h("input", {
           type: "number", min: "0", step: "any", inputmode: "decimal", placeholder: "amount",
           value: row.amount ?? "", "aria-label": `Amount of ${row.name}`,

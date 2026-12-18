@@ -23,7 +23,7 @@ class ParsedItem(BaseModel):
 class ParsedMessage(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    intent: Literal["pantry", "recipes", "other"]
+    intent: Literal["pantry", "saved", "history", "recipes", "other"]
     items: tuple[ParsedItem, ...] = ()
     max_time_min: int | None = None
     # What they fancy, e.g. "something creamy"; empty if they didn't say.

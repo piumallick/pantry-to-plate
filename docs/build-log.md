@@ -384,3 +384,18 @@ store comparison, pickup checkout, time change, order, photo upload, dark mode, 
 **Not tried:** a real model, placing a delivery order, choosing an in-store trip, screen readers, other browsers.
 **For a retailer app:** set `window.PANTRY_CONFIG` (`apiBase`, `getToken`, `locations`). The page
 and API Management on different addresses also need a CORS policy, not written yet.
+
+## Step 13: saved pantry and recent purchases
+
+**Built:** "show my pantry" and "add from my purchases", both on the confirm screen; a
+`PurchaseHistory` port with made-up data. **No real loyalty data is connected.**
+
+| Rule | Why |
+|---|---|
+| Purchases start unticked | Buying something doesn't mean it is still there. |
+| History is read only when asked | Past purchases are personal. |
+| The saved list is replaced by what the user confirms | That is how items get removed. |
+| A button message with no list changes nothing | A broken client must not empty the pantry. |
+| Adding an item without an amount keeps the known amount | Fixes the loss noted in step 11. |
+
+**Still open:** a real loyalty adapter and the retailer's consent rules; perishables are not aged out.

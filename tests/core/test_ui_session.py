@@ -212,3 +212,55 @@ def test_a_craving_nothing_fits_is_admitted():
     app = App().say("cook something purple")
     assert "couldn't find that" in json.dumps(app.surface)
     assert app.data["recipes"]
+
+
+def confirm(app, keep=None):
+    """Press "Looks right", first ticking only the named rows if asked."""
+    if keep is not None:
+        for row in app.data["items"]:
+            row["include"] = row["name"] in keep
+    return app.press("confirm_pantry")
+
+
+def saved_ids(ports):
+    return [i.ingredient_id for i in ports.pantry.get("c1")]
+
+
+def test_purchases_start_unticked_and_only_ticked_ones_are_saved():
+    ports = sample_ports()
+    app = App(ports).say("add from my recent purchases")
+    assert [r["include"] for r in app.data["items"]] == [False, False, False]
+    confirm(app, keep={"rice"})
+    assert saved_ids(ports) == ["ing:rice"]
+    assert ports.pantry.get("c1")[0].source == "loyalty"
+
+
+def test_the_saved_list_can_be_edited_and_emptied():
+    ports = sample_ports()
+    app = App(ports).say("I have 2 lb chicken thighs and some rice")
+    confirm(app)
+    confirm(app.say("show my pantry"), keep={"rice"})
+    assert saved_ids(ports) == ["ing:rice"]
+    confirm(app.say("show my pantry"), keep=set())
+    assert saved_ids(ports) == []
+
+
+def test_a_message_without_a_list_does_not_empty_the_pantry():
+    ports = sample_ports()
+    app = App(ports).say("I have some rice")
+    confirm(app)
+    message = app.say("show my pantry").message("confirm_pantry")
+    message["action"]["context"] = {}
+    app.press("confirm_pantry", message)
+    assert saved_ids(ports) == ["ing:rice"]
+
+
+def test_saying_you_have_something_keeps_the_known_amount():
+    ports = sample_ports()
+    confirm(App(ports).say("I have 2 lb chicken thighs"))
+    confirm(App(ports).say("I have chicken thighs"))
+    assert ports.pantry.get("c1")[0].quantity.amount == 2
+
+
+def test_an_empty_pantry_says_so():
+    assert "empty" in App().say("show my pantry").turn.text

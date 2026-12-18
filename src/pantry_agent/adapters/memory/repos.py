@@ -10,11 +10,13 @@ from decimal import Decimal
 from pantry_agent.adapters.memory import sample_metro as data
 from pantry_agent.core.domain.optimizer import HOME, Fulfillment, OnlineOption
 from pantry_agent.core.domain.pantry import PantryItem
+from pantry_agent.core.domain.quantities import Quantity, Unit
 from pantry_agent.core.ports import (
     AvailabilityEstimate,
     Channel,
     GeoPoint,
     Ports,
+    Purchase,
     Store,
     TravelMode,
     UserProfile,
@@ -155,6 +157,17 @@ class MemoryPantry:
         self._items[customer_ref] = list(items)
 
 
+class MemoryHistory:
+    """Made-up purchases, the same for everyone."""
+
+    def recent(self, customer_ref):
+        return [
+            Purchase("ing:onion", None, 3),
+            Purchase("ing:rice", Quantity(amount=2, unit=Unit.LB), 6),
+            Purchase("ing:spaghetti", Quantity(amount=1, unit=Unit.LB), 12),
+        ]
+
+
 class MemoryProfiles:
     def __init__(self) -> None:
         self.profiles: dict[str, UserProfile] = {}
@@ -175,4 +188,5 @@ def sample_ports() -> Ports:
         pantry=MemoryPantry(),
         profiles=MemoryProfiles(),
         search=KeywordSearch(),
+        history=MemoryHistory(),
     )

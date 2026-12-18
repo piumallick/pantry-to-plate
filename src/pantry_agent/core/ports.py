@@ -23,6 +23,7 @@ from pantry_agent.core.domain.ingredients import Allergen
 from pantry_agent.core.domain.ontology import Ontology
 from pantry_agent.core.domain.optimizer import OnlineOption, TravelMinutes, TripPreferences
 from pantry_agent.core.domain.pantry import PantryItem
+from pantry_agent.core.domain.quantities import Quantity
 from pantry_agent.core.domain.recipes import Recipe
 from pantry_agent.core.domain.sourcing import Product
 from pantry_agent.core.domain.substitutions import Substitution
@@ -127,6 +128,19 @@ class PantryRepo(Protocol):
     def save(self, customer_ref: str, items: Sequence[PantryItem]) -> None: ...
 
 
+@dataclass(frozen=True)
+class Purchase:
+    ingredient_id: str
+    quantity: Quantity | None
+    days_ago: int
+
+
+class PurchaseHistory(Protocol):
+    def recent(self, customer_ref: str) -> Sequence[Purchase]:
+        """Food bought lately on the loyalty account, newest first."""
+        ...
+
+
 class ProfileRepo(Protocol):
     def get(self, customer_ref: str) -> UserProfile: ...
 
@@ -145,3 +159,4 @@ class Ports:
     pantry: PantryRepo
     profiles: ProfileRepo
     search: RecipeSearch | None = None
+    history: PurchaseHistory | None = None

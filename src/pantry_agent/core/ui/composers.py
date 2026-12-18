@@ -63,12 +63,18 @@ def _message(surface_id: str, title: str, main: dict, buttons: list, data: dict)
 
 def _pantry_confirm(screen: dict):
     data = {
-        "items": [{**row, "include": True} for row in screen["items"]],
+        "items": [{"include": True, **row} for row in screen["items"]],
         "unknown": screen["unknown"],
+        "mode": screen.get("mode", "add"),
     }
     main = {"component": "PantryConfirm", "items": _bind("/items"), "unknown": _bind("/unknown")}
     buttons = [_button("ok", "Looks right", "confirm_pantry", {"items": _bind("/items")})]
-    return "Here's what I understood you have", main, buttons, data
+    titles = {
+        "add": "Here's what I understood you have",
+        "saved": "Your saved pantry. Untick anything that's gone.",
+        "history": "Bought recently. Tick what you still have.",
+    }
+    return titles[data["mode"]], main, buttons, data
 
 
 def _recipes(screen: dict):
