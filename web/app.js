@@ -1,6 +1,5 @@
 import { h } from "./dom.js";
 import { CATALOGS, renderSurface } from "./a2ui.js";
-import { route } from "./components.js";
 
 // A host app overrides these: its own API address, login token and user location.
 const config = {
@@ -15,7 +14,8 @@ const config = {
 };
 
 const STEPS = ["Pantry", "Recipe", "Sides", "Check", "Stores", "Order"];
-const STEP_OF = { PantryConfirm: 0, RecipeCardList: 1, SidesCarousel: 2, ItemCheck: 3, PlanComparison: 4, CartReview: 5 };
+// Which step a screen belongs to, by a list component it contains.
+const STEP_OF = { pantry: 0, recipes: 1, sides: 2, items: 3, options: 4, lines: 5 };
 const CHIPS = [
   "I have 2 lb chicken thighs, some rice and garlic",
   "What can I cook in 30 minutes?",
@@ -52,6 +52,15 @@ function steps(current) {
     h("li", { class: i < current ? "done" : i === current ? "now" : "", "aria-current": i === current ? "step" : null }, name)));
 }
 
+function route(option) {
+  const delivery = option.fulfillment === "delivery";
+  const stops = delivery
+    ? [option.store_names[0], "Your door"]
+    : ["Home", ...option.store_names, "Home"];
+  return h("ol", { class: delivery ? "route delivery" : "route" },
+    stops.map((stop) => h("li", { class: stop === "Home" || stop === "Your door" ? "home" : "" }, stop)));
+}
+
 function panel() {
   const section = (title, body) => h("section", {}, h("h3", {}, title), body);
   const parts = [
@@ -66,11 +75,13 @@ function panel() {
     ...(parts.length ? parts : [h("p", { class: "meta" }, "It fills in as we go.")]));
 }
 
-function setActive(surface, active) {
-  surface?.classList.toggle("stale", !active);
-  surface?.querySelectorAll("input, select, button").forEach((el) => {
+function setActive(screen, active) {
+  if (!screen) return;
+  screen.element.classList.toggle("stale", !active);
+  screen.element.querySelectorAll("input, select, button").forEach((el) => {
     el.disabled = !active || el.dataset.locked === "1";
   });
+  if (active) screen.refresh();
 }
 
 function remember(action, data, reply) {
@@ -81,7 +92,7 @@ function remember(action, data, reply) {
     const chosen = data.recipes.find((r) => r.id === action.context.recipe_id);
     plan = { ...plan, recipe: chosen?.title, image: chosen?.image, sides: [], option: null, order: null };
   } else if (action.name === "choose_sides") {
-    plan.sides = data.sides.filter((s) => action.context.side_ids.includes(s.id)).map((s) => s.title);
+    plan.sides = action.context.sides.filter((s) => s.chosen).map((s) => s.title);
   } else if (action.name === "choose_plan") {
     plan.option = data.options.find((o) => o.id === action.context.option_id);
   } else if (action.name === "confirm_order" && /^Order .+ placed/.test(reply)) {
@@ -98,7 +109,7 @@ function summarize({ name, context }, data) {
   }
   if (name === "pick_recipe") return `Cooking: ${data.recipes.find((r) => r.id === context.recipe_id)?.title}`;
   if (name === "choose_sides" || name === "skip_sides") {
-    const sides = data.sides.filter((s) => context.side_ids?.includes(s.id)).map((s) => s.title);
+    const sides = (context.sides ?? []).filter((s) => s.chosen).map((s) => s.title);
     return sides.length ? `On the side: ${sides.join(", ")}` : "No side dish";
   }
   if (name === "check_items") return "Ingredients checked";
@@ -159,10 +170,9 @@ function report(surfaceId, error) {
 async function turn(path, body, summary = "") {
   busy = true;
   document.body.classList.add("busy");
-  const previous = latest;
-  setActive(previous?.element, false);
+  setActive(latest, false);
   const waiting = add(bubble("agent waiting", h("span", { class: "dots" }, h("i"), h("i"), h("i")), h("span", {}, "Sending...")));
-  const result = { surface: null, text: "" };
+  const result = { messages: [], text: "" };
   try {
     const response = await post(path, body);
     if (!response.ok) {
@@ -172,14 +182,14 @@ async function turn(path, body, summary = "") {
     let finished = false;
     for await (const event of events(response)) {
       if (event.type === "progress") waiting.lastChild.textContent = event.text;
-      else if (event.type === "a2ui" && event.message.createSurface) result.surface = event.message.createSurface;
+      else if (event.type === "a2ui") result.messages.push(event.message);
       else if (event.type === "text") result.text = event.text;
       else if (event.type === "error") throw new Error(event.text);
       else if (event.type === "done") finished = true;
     }
     if (!finished) throw new Error("The connection dropped before the answer finished.");
   } catch (error) {
-    setActive(previous?.element, true);
+    setActive(latest, true);
     add(bubble("agent error", error.message || "I couldn't reach the server."));
     return null;
   } finally {
@@ -187,35 +197,43 @@ async function turn(path, body, summary = "") {
     document.body.classList.remove("busy");
     busy = false;
   }
-  show(result, previous, path, summary);
+  show(result, summary);
   return result;
 }
 
-function show({ surface, text }, previous, path, summary) {
-  // A photo that shows no food leaves the conversation waiting on the same screen.
-  if (!surface && path === "photos") {
-    setActive(previous?.element, true);
-    add(bubble("agent", text || "Done."));
-    return;
-  }
-  // Anything else moves on, so the earlier options come off the screen.
+function show({ messages, text }, summary) {
   // Only say "confirmed" if it was: a changed cart or a refusal comes back instead.
   if (summary === "Order confirmed" && !/^Order .+ placed/.test(text)) summary = "";
-  retire(previous, summary);
-  latest = null;
-  if (!surface) {
-    add(bubble("agent", text || "Done."));
-    return;
+  const updates = [];
+  let created = null;
+  for (const message of messages) {
+    if (message.deleteSurface && message.deleteSurface.surfaceId === latest?.id) {
+      retire(latest, summary);
+      latest = null;
+    } else if (message.createSurface) created = message.createSurface;
+    else if ((message.updateDataModel ?? message.updateComponents)?.surfaceId === latest?.id) updates.push(message);
   }
   try {
-    const drawn = renderSurface(surface, press);
-    latest = { ...drawn, bubble: add(bubble("agent wide", drawn.element)) };
-    steps(STEP_OF[drawn.main] ?? -1);
+    if (created) {
+      const drawn = renderSurface(created, press);
+      latest = Object.assign(drawn, { bubble: add(bubble("agent wide", drawn.element)) });
+      const step = Object.keys(STEP_OF).find((id) => drawn.has(id));
+      steps(step ? STEP_OF[step] : -1);
+      return;
+    }
+    if (updates.length && latest) {
+      latest.update(updates);  // same screen, new contents
+      latest.bubble.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      return;
+    }
   } catch (error) {
     console.error(error);
     add(bubble("agent", text));  // the server's plain-text version of the screen
-    report(surface.surfaceId, error);
+    report(created?.surfaceId ?? latest.id, error);
+    return;
   }
+  setActive(latest, true);  // nothing changed on screen
+  add(bubble("agent", text || "Done."));
 }
 
 async function press(action) {

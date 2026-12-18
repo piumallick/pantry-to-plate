@@ -1,5 +1,4 @@
 import json
-import re
 from dataclasses import replace
 
 import pytest
@@ -14,39 +13,20 @@ from pantry_agent.core.graph import Deps, build_graph
 from pantry_agent.core.orders import Confirmations
 from pantry_agent.core.ports import UserProfile
 from pantry_agent.core.session import AgentSession
-from pantry_agent.core.ui.composers import BASIC_CATALOG_ID, CATALOG_PATH
+from pantry_agent.core.ui.composers import ALL_CATALOGS, BASIC_CATALOG_ID, CATALOG_ID
+from tests.a2ui_check import apply
 
-CATALOG = json.loads(CATALOG_PATH.read_text())
 
-
-def resolve(value, data):
+def resolve(value, data, scope=""):
     if isinstance(value, dict) and "@path" in value:
-        for part in value["@path"].strip("/").split("/"):
-            data = data[part]  # KeyError = a binding that points nowhere
+        path = value["@path"]
+        path = path if path.startswith("/") else f"{scope}/{path}"
+        for part in path.strip("/").split("/"):
+            data = data[int(part)] if isinstance(data, list) else data[part]
         return data
     if isinstance(value, dict):
-        return {k: resolve(v, data) for k, v in value.items()}
+        return {k: resolve(v, data, scope) for k, v in value.items()}
     return value
-
-
-def check_surface(message):
-    """Structural rules from the spec. Not a validation against the official schema."""
-    assert message["version"] == "1.0"
-    surface = message["createSurface"]
-    by_id = {c["id"]: c for c in surface["components"]}
-    assert len(by_id) == len(surface["components"])
-    assert "root" in by_id
-    for component in surface["components"]:
-        assert re.fullmatch(r"[A-Za-z_]\w*", component["id"])
-        for child in [*component.get("children", []), component.get("child", "root")]:
-            assert child in by_id
-        for value in component.values():
-            resolve(value, surface["dataModel"])
-        if component.get("@catalogId") == BASIC_CATALOG_ID:
-            assert component["component"] in {"Column", "Text", "Button"}
-        else:
-            required = CATALOG["components"][component["component"]]["required"]
-            assert set(required) <= set(component)
 
 
 class App:
@@ -56,14 +36,19 @@ class App:
         self.orders = MemoryOrderGateway()
         deps = Deps(ports or sample_ports(), ScriptedModel(), self.orders, Confirmations(b"k"))
         self.session = AgentSession(build_graph(deps, InMemorySaver()), ports=deps.ports)
+        self.surfaces = {}
         self.surface = None
         self.turn = None
 
     def _show(self, turn):
         self.turn = turn
         for message in turn.a2ui:
-            check_surface(message)
-            self.surface = message["createSurface"]
+            apply(self.surfaces, message)
+        for message in turn.a2ui:
+            if "createSurface" in message:
+                self.surface = self.surfaces[message["createSurface"]["surfaceId"]]
+        if self.surface and self.surface["surfaceId"] not in self.surfaces:
+            self.surface = None
         return self
 
     def say(self, text, customer="c1"):
@@ -75,12 +60,26 @@ class App:
 
     @property
     def kind(self):
-        main = next(c for c in self.surface["components"] if c["id"] == "main")
-        return main["component"]
+        ids = {c["id"] for c in self.surface["components"]}
+        lists = {
+            "pantry": "PantryConfirm",
+            "recipes": "RecipeCardList",
+            "sides": "SidesCarousel",
+            "items": "ItemCheck",
+            "options": "PlanComparison",
+            "lines": "CartReview",
+        }
+        return next(kind for name, kind in lists.items() if name in ids)
 
     def message(self, event):
+        """Press the button. For one repeated down a list, data["selected"] says which."""
         for c in self.surface["components"]:
             if c.get("action", {}).get("event", {}).get("name") == event:
+                scope = ""
+                for key, template in (("recipes", "cook"), ("options", "choose")):
+                    if c["id"] == template:
+                        rows = [r["id"] for r in self.data[key]]
+                        scope = f"/{key}/{rows.index(self.data.get('selected', rows[0]))}"
                 return {
                     "version": "1.0",
                     "action": {
@@ -88,7 +87,7 @@ class App:
                         "surfaceId": self.surface["surfaceId"],
                         "sourceComponentId": c["id"],
                         "timestamp": "2026-12-18T12:00:00Z",
-                        "context": resolve(c["action"]["event"]["context"], self.data),
+                        "context": resolve(c["action"]["event"]["context"], self.data, scope),
                     },
                 }
         raise AssertionError(f"no {event} button on {self.kind}")
@@ -157,7 +156,7 @@ def test_changing_slot_updates_fee_and_token():
     app = to_cart(App())
     first = app.message("confirm_order")["action"]["context"]["token"]
     old_total = app.data["total"]
-    app.data["slot_id"] = "d2"
+    app.data["slot"] = ["d2"]
     app.press("change_slot")
     assert app.data["total"] != old_total
     assert app.message("confirm_order")["action"]["context"]["token"] != first
@@ -168,7 +167,8 @@ def test_chosen_side_is_shopped_for():
     app.say("I have spaghetti").press("confirm_pantry")
     app.data["selected"] = "rcp:tomato_spaghetti"
     app.press("pick_recipe")
-    app.data["selected"] = ["rcp:tomato_cucumber_salad"]
+    for side in app.data["sides"]:
+        side["chosen"] = side["id"] == "rcp:tomato_cucumber_salad"
     app.press("choose_sides")
     assert app.kind == "ItemCheck"  # "spaghetti" came with no amount
     for row in app.data["items"]:
@@ -289,11 +289,53 @@ def test_a_finished_order_does_not_carry_its_recipe_forward():
 def test_placing_after_picking_another_time_orders_nothing_yet():
     # Not every renderer greys out "Place order" when the time changes.
     app = to_cart(App())
-    first = app.data["slot_id"]
-    other = next(s["id"] for s in app.data["slots"] if s["id"] != first)
-    app.data["slot_id"] = other
+    first = app.data["quoted_slot"]
+    other = next(s for s in app.data["slot_options"] if s != first)
+    app.data["slot"] = [other]
     app.press("confirm_order")
     assert app.orders.orders == {}
-    assert app.data["slot_id"] == other and "nothing is ordered yet" in app.data["notice"]
+    assert app.data["quoted_slot"] == other and "nothing is ordered yet" in app.data["notice"]
     app.press("confirm_order")
     assert "ORD-0001" in app.turn.text
+
+
+def kinds(turn):
+    return [next(k for k in message if k != "version") for message in turn.a2ui]
+
+
+def test_a_new_time_updates_the_cart_in_place():
+    app = to_cart(App())
+    cart = app.surface["surfaceId"]
+    app.data["slot"] = ["d2"]
+    app.press("change_slot")
+    assert app.surface["surfaceId"] == cart
+    assert set(kinds(app.turn)) == {"updateDataModel", "updateComponents"}
+
+
+def test_moving_on_removes_the_old_screen():
+    app = App().say("I have garlic")
+    old = app.surface["surfaceId"]
+    app.press("confirm_pantry")
+    assert kinds(app.turn) == ["deleteSurface", "createSurface"]
+    assert list(app.surfaces) != [old] and len(app.surfaces) == 1
+    app = to_cart(App())
+    app.press("confirm_order")
+    assert kinds(app.turn) == ["deleteSurface"] and app.surfaces == {}
+
+
+@pytest.mark.parametrize("typed, stored", [("1.5", 1.5), ("", None), ("lots", None), ("-2", None)])
+def test_a_typed_amount_is_only_kept_if_it_is_a_number(typed, stored):
+    ports = sample_ports()
+    app = App(ports).say("I have some rice")
+    app.data["items"][0] |= {"amount": typed, "unit": ["lb"]}
+    app.press("confirm_pantry")
+    (item,) = ports.pantry.get("c1")
+    assert (item.quantity and item.quantity.amount) == stored
+
+
+@pytest.mark.parametrize("catalogs, custom", [((BASIC_CATALOG_ID,), False), (ALL_CATALOGS, True)])
+def test_screens_use_only_catalogs_the_renderer_has(catalogs, custom):
+    app = to_cart(App())
+    app.data["slot"] = ["d2"]
+    changed = app.session.send_action("t", "c1", app.message("change_slot"), catalogs)
+    assert (CATALOG_ID in json.dumps(changed.a2ui)) is custom

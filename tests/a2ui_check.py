@@ -6,6 +6,7 @@ checked against their catalog, and the rules the spec states in prose are checke
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 
@@ -63,33 +64,43 @@ def check_client_message(message: dict) -> None:
     _validate(message, _load(_DIR / "renderer_to_agent.json"))
 
 
-def _pointers(value):
+def _pointers(value, scope):
     if isinstance(value, dict):
         if "@path" in value:
-            yield value["@path"]
+            path = value["@path"]
+            yield path if path.startswith("/") else f"{scope}/{path}"
         for item in value.values():
-            yield from _pointers(item)
+            yield from _pointers(item, scope)
     elif isinstance(value, list):
         for item in value:
-            yield from _pointers(item)
+            yield from _pointers(item, scope)
 
 
-def _resolve(data, pointer: str) -> None:
+def _calls(value):
+    if isinstance(value, dict):
+        if "@call" in value:
+            yield value
+        for item in value.values():
+            yield from _calls(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _calls(item)
+
+
+def _resolve(data, pointer: str):
     for part in pointer.split("/")[1:]:
         key = part.replace("~1", "/").replace("~0", "~")
         data = data[int(key)] if isinstance(data, list) else data[key]
+    return data
 
 
-def check_server_message(message: dict) -> None:
-    _validate(message, _load(_DIR / "agent_to_renderer.json"))
-    json.dumps(message, allow_nan=False)
-    surface = message["createSurface"]  # the only message we send
+def check_surface(surface: dict) -> None:
+    """A whole surface as the renderer holds it, after any updates."""
     assert surface["catalogId"] in CATALOGS
-
     components = surface["components"]
-    ids = [c["id"] for c in components]
-    assert len(ids) == len(set(ids)), "duplicate component id"
-    assert "root" in ids, "no root component"
+    by_id = {c["id"]: c for c in components}
+    assert len(by_id) == len(components), "duplicate component id"
+    assert "root" in by_id, "no root component"
 
     for component in components:
         catalog = CATALOGS[component.get("@catalogId", surface["catalogId"])]
@@ -98,9 +109,71 @@ def check_server_message(message: dict) -> None:
         _validate(component, {"$ref": f"{catalog['$id']}#/components/{name}"})
         parts = [definition, *definition.get("allOf", [])]
         known = _COMMON_KEYS | {key for part in parts for key in part.get("properties", {})}
-        known |= {"@checks"}
+        if any("Checkable" in part.get("$ref", "") for part in parts):
+            known |= {"@checks"}
         assert set(component) <= known, f"{name}: unknown {set(component) - known}"
-        for child in [component.get("child"), *component.get("children", [])]:
-            assert child is None or child in ids, f"{name} points at missing {child}"
-        for pointer in _pointers(component):
+        for call in _calls(component):
+            owner = CATALOGS[call.get("catalogId", surface["catalogId"])]
+            schema = {"$ref": f"{owner['$id']}#/functions/{call['@call']}"}
+            _validate({k: v for k, v in call.items() if k != "catalogId"}, schema)
+
+    seen = set()
+
+    def walk(component_id: str, scope: str) -> None:
+        assert component_id in by_id, f"points at missing {component_id}"
+        seen.add(component_id)
+        component = by_id[component_id]
+        for pointer in _pointers({k: v for k, v in component.items() if k != "children"}, scope):
             _resolve(surface["dataModel"], pointer)  # raises if it leads nowhere
+        children = component.get("children", [])
+        if isinstance(children, dict):  # a template, drawn once per list item
+            path = children["path"]
+            path = path if path.startswith("/") else f"{scope}/{path}"
+            assert children["componentId"] in by_id
+            for i in range(len(_resolve(surface["dataModel"], path))):
+                walk(children["componentId"], f"{path}/{i}")
+        else:
+            for child in children:
+                walk(child, scope)
+        for key in ("child", "trigger", "content"):
+            if key in component:
+                walk(component[key], scope)
+
+    walk("root", "")
+
+
+def apply(surfaces: dict, message: dict) -> None:
+    """Do what a renderer would with a message, refusing what it should refuse."""
+    _validate(message, _load(_DIR / "agent_to_renderer.json"))
+    json.dumps(message, allow_nan=False)
+    if "createSurface" in message:
+        surface = copy.deepcopy(message["createSurface"])
+        assert surface["surfaceId"] not in surfaces, "surface already exists"
+        ids = [c["id"] for c in surface["components"]]
+        assert len(ids) == len(set(ids)), "duplicate component id"
+        surfaces[surface["surfaceId"]] = surface
+    elif "deleteSurface" in message:
+        surfaces.pop(message["deleteSurface"]["surfaceId"], None)
+        return
+    elif "updateComponents" in message:
+        change = message["updateComponents"]
+        surface = surfaces[change["surfaceId"]]
+        by_id = {c["id"]: c for c in surface["components"]}
+        by_id |= {c["id"]: copy.deepcopy(c) for c in change["components"]}
+        surface["components"] = list(by_id.values())
+    else:
+        change = message["updateDataModel"]
+        surface = surfaces[change["surfaceId"]]
+        *parents, last = change["path"].split("/")[1:]
+        target = _resolve(surface["dataModel"], "/".join(["", *parents]))
+        if change["value"] is None:
+            target.pop(last, None)
+        else:
+            target[last] = copy.deepcopy(change["value"])
+
+
+def check_server_message(message: dict) -> None:
+    """A createSurface on its own."""
+    surfaces: dict = {}
+    apply(surfaces, message)
+    check_surface(message["createSurface"])

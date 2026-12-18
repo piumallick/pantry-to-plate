@@ -45,14 +45,15 @@ Then `approve "<key>"` or `reject "<key>"`.
 ```
 
 The database tests need a local Postgres and are skipped without one. Every screen a test
-produces is checked against the official A2UI 1.0 schemas.
+produces, and every update to it, is checked against the official A2UI 1.0 schemas.
 
 ## HTTP interface
 
 The server trusts its edge (API Management), so requests need `X-Edge-Key` and
 `X-Customer-Ref`; in local development the web page's requests get them added. The routes are
 listed in `src/pantry_agent/adapters/http/app.py`. A client may send
-`A2UI-Renderer-Capabilities`; without our catalogs it receives text only.
+`A2UI-Renderer-Capabilities`. The basic catalog is enough to draw every screen; our catalog
+adds one check function. Without the basic catalog the client receives text only.
 
 ## Where to look
 
@@ -63,7 +64,7 @@ listed in `src/pantry_agent/adapters/http/app.py`. A client may send
 | `docs/deployment-checklist.md` | Connecting real services, step by step |
 | `src/pantry_agent/core/domain/` | Pure logic: quantities, gap analysis, sourcing, trip optimizer |
 | `src/pantry_agent/core/graph.py` | The conversation (LangGraph) |
-| `src/pantry_agent/core/ui/` | A2UI screens and component catalog |
+| `src/pantry_agent/core/ui/` | A2UI screens and function catalog |
 | `src/pantry_agent/adapters/` | HTTP, Lakebase, Azure Maps, model gateway, sample data |
 | `web/` | Web app (plain HTML, CSS and JavaScript) |
 

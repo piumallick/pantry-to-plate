@@ -102,6 +102,7 @@ class Server(App):
         self.orders = orders
         self.graph = build_graph(deps, lakebase.checkpointer(pool))
         self.session = AgentSession(self.graph)
+        self.surfaces = {}
         self.surface = self.turn = None
 
 

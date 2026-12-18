@@ -32,16 +32,12 @@ def test_a_whole_order_conforms_in_both_directions(a2ui_messages):
     again = recording().say("I have chicken thighs and rice").press("confirm_pantry")
     again.press("pick_recipe").press("choose_sides")
 
-    surfaces = [m["createSurface"] for m in a2ui_messages]
+    surfaces = [m["createSurface"] for m in a2ui_messages if "createSurface" in m]
     drawn = {c["component"] for s in surfaces for c in s["components"]}
     assert drawn >= {
-        "PantryConfirm",
-        "RecipeCardList",
-        "SidesCarousel",
-        "ItemCheck",
-        "PlanComparison",
-        "CartReview",
-    }
+        "Column", "Row", "List", "Card", "Text", "Image", "Divider", "Button",
+        "TextField", "CheckBox", "ChoicePicker", "Modal",
+    }  # fmt: skip
     # Creating a surface that already exists is an error within one conversation.
     first = [s["surfaceId"] for s in surfaces[:6]]
     assert len(first) == len(set(first))

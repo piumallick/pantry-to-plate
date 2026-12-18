@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from pantry_agent.core.images import strip_jpeg_metadata
 from pantry_agent.core.model import ModelClient, ModelError
 from pantry_agent.core.ports import ConversationIndex, GeoPoint, Ports, TurnLock
-from pantry_agent.core.ui.composers import compose, fallback_text
+from pantry_agent.core.ui.composers import ALL_CATALOGS, fallback_text, transition
 
 log = logging.getLogger(__name__)
 
@@ -73,8 +73,28 @@ def _rows(context: dict, key: str) -> list[dict]:
     return [r for r in value if isinstance(r, dict)] if isinstance(value, list) else []
 
 
-def _ticked(context: dict, key: str, flag: str) -> list:
-    return [r.get("ingredient_id") for r in _rows(context, key) if r.get(flag) is True]
+def _ticked(context: dict, key: str, flag: str, value: str = "ingredient_id") -> list:
+    return [r.get(value) for r in _rows(context, key) if r.get(flag) is True]
+
+
+def _picked(value: Any) -> Any:
+    """A ChoicePicker writes a list even when only one choice is allowed."""
+    return value[0] if isinstance(value, list) and value else value
+
+
+def _pantry_row(row: dict) -> dict:
+    """The amount arrives as typed text. Anything but a positive number means unknown."""
+    try:
+        amount = float(row.get("amount") or 0)
+    except (TypeError, ValueError):
+        amount = 0.0
+    known = 0 < amount < float("inf")
+    return {
+        "ingredient_id": row.get("ingredient_id"),
+        "name": row.get("name"),
+        "amount": amount if known else None,
+        "unit": _picked(row.get("unit")) if known else None,
+    }
 
 
 # Nothing is waiting for an answer, so whatever was being cooked is finished with.
@@ -84,22 +104,22 @@ _FRESH = {"recipe_id": None, "side_ids": [], "swapped": [], "confirmed": [], "de
 _ANSWERS = {
     ("PantryConfirm", "confirm_pantry"): lambda c: {
         # No list at all is a broken message, not an emptied pantry.
-        "items": [r for r in _rows(c, "items") if r.get("include", True)]
+        "items": [_pantry_row(r) for r in _rows(c, "items") if r.get("include", True)]
         if isinstance(c.get("items"), list)
         else None
     },
     ("RecipeCardList", "pick_recipe"): lambda c: {"recipe_id": c.get("recipe_id")},
-    ("SidesCarousel", "choose_sides"): lambda c: {"side_ids": c.get("side_ids")},
+    ("SidesCarousel", "choose_sides"): lambda c: {"side_ids": _ticked(c, "sides", "chosen", "id")},
     ("SidesCarousel", "skip_sides"): lambda c: {"side_ids": []},
     ("ItemCheck", "check_items"): lambda c: {
         "have": _ticked(c, "items", "have"),
         "use_swaps": _ticked(c, "swaps", "use"),
     },
     ("PlanComparison", "choose_plan"): lambda c: {"option_id": str(c.get("option_id"))},
-    ("CartReview", "change_slot"): lambda c: {"slot_id": str(c.get("slot_id"))},
+    ("CartReview", "change_slot"): lambda c: {"slot_id": str(_picked(c.get("slot")))},
     ("CartReview", "confirm_order"): lambda c: (
         {"confirm": True, "token": str(c.get("token"))}
-        | ({"slot_id": str(c["slot_id"])} if "slot_id" in c else {})
+        | ({"slot_id": str(_picked(c["slot"]))} if "slot" in c else {})
     ),
     ("CartReview", "cancel_order"): lambda c: {"confirm": False},
 }
@@ -181,11 +201,24 @@ class AgentSession:
         self._conversations = conversations or LocalConversations()
         self._ports = ports
 
-    def send_text(self, thread_id: str, customer_ref: str, location: GeoPoint, text: str) -> Turn:
-        return _collect(self.stream_text(thread_id, customer_ref, location, text))
+    def send_text(
+        self,
+        thread_id: str,
+        customer_ref: str,
+        location: GeoPoint,
+        text: str,
+        catalogs: Collection[str] = ALL_CATALOGS,
+    ) -> Turn:
+        return _collect(self.stream_text(thread_id, customer_ref, location, text, catalogs))
 
-    def send_action(self, thread_id: str, customer_ref: str, message: dict) -> Turn:
-        return _collect(self.stream_action(thread_id, customer_ref, message))
+    def send_action(
+        self,
+        thread_id: str,
+        customer_ref: str,
+        message: dict,
+        catalogs: Collection[str] = ALL_CATALOGS,
+    ) -> Turn:
+        return _collect(self.stream_action(thread_id, customer_ref, message, catalogs))
 
     def erase_customer(self, customer_ref: str) -> None:
         """Delete their conversations, saved pantry and profile, allergies included.
@@ -212,44 +245,69 @@ class AgentSession:
             yield from start()
 
     def stream_text(
-        self, thread_id: str, customer_ref: str, location: GeoPoint, text: str
+        self,
+        thread_id: str,
+        customer_ref: str,
+        location: GeoPoint,
+        text: str,
+        catalogs: Collection[str] = ALL_CATALOGS,
     ) -> Iterator[dict]:
         return self._one_at_a_time(
-            thread_id, lambda: self._text(thread_id, customer_ref, location, text)
+            thread_id, lambda: self._text(thread_id, customer_ref, location, text, catalogs)
         )
 
     def _text(
-        self, thread_id: str, customer_ref: str, location: GeoPoint, text: str
+        self,
+        thread_id: str,
+        customer_ref: str,
+        location: GeoPoint,
+        text: str,
+        catalogs: Collection[str],
     ) -> Iterator[dict]:
         config, pending = self._open(thread_id, customer_ref)
         if pending:
-            return self._run(Command(resume={"text": text}), config)
+            return self._run(Command(resume={"text": text}), config, pending, catalogs)
         # Conversations are stored, so keep only about 100 m of precision.
         coarse = {"lat": round(location.lat, 3), "lon": round(location.lon, 3)}
         start = {"customer_ref": customer_ref, "location": coarse, "message": text}
-        return self._run(_FRESH | start, config)
+        return self._run(_FRESH | start, config, None, catalogs)
 
     def send_photo(
-        self, thread_id: str, customer_ref: str, location: GeoPoint, photo: bytes
+        self,
+        thread_id: str,
+        customer_ref: str,
+        location: GeoPoint,
+        photo: bytes,
+        catalogs: Collection[str] = ALL_CATALOGS,
     ) -> Turn:
-        return _collect(self.stream_photo(thread_id, customer_ref, location, photo))
+        return _collect(self.stream_photo(thread_id, customer_ref, location, photo, catalogs))
 
     def stream_photo(
-        self, thread_id: str, customer_ref: str, location: GeoPoint, photo: bytes
+        self,
+        thread_id: str,
+        customer_ref: str,
+        location: GeoPoint,
+        photo: bytes,
+        catalogs: Collection[str] = ALL_CATALOGS,
     ) -> Iterator[dict]:
         """The photo is read here and dropped: only the names seen enter the conversation."""
         return self._one_at_a_time(
-            thread_id, lambda: self._photo(thread_id, customer_ref, location, photo)
+            thread_id, lambda: self._photo(thread_id, customer_ref, location, photo, catalogs)
         )
 
     def _photo(
-        self, thread_id: str, customer_ref: str, location: GeoPoint, photo: bytes
+        self,
+        thread_id: str,
+        customer_ref: str,
+        location: GeoPoint,
+        photo: bytes,
+        catalogs: Collection[str],
     ) -> Iterator[dict]:
         config, pending = self._open(thread_id, customer_ref)
         clean = strip_jpeg_metadata(photo)  # raises before anything is streamed
-        return self._look(clean, customer_ref, location, config, pending)
+        return self._look(clean, customer_ref, location, config, pending, catalogs)
 
-    def _look(self, photo, customer_ref, location, config, pending) -> Iterator[dict]:
+    def _look(self, photo, customer_ref, location, config, pending, catalogs) -> Iterator[dict]:
         if self._model is None:
             yield from _say("Photos aren't available right now. Please type what you have.")
             return
@@ -268,14 +326,22 @@ class AgentSession:
             coarse = {"lat": round(location.lat, 3), "lon": round(location.lon, 3)}
             start = {"customer_ref": customer_ref, "location": coarse, "message": ""}
             value = _FRESH | start | {"photo_names": seen}
-        yield from self._run(value, config)
+        yield from self._run(value, config, pending, catalogs)
 
-    def stream_action(self, thread_id: str, customer_ref: str, message: dict) -> Iterator[dict]:
+    def stream_action(
+        self,
+        thread_id: str,
+        customer_ref: str,
+        message: dict,
+        catalogs: Collection[str] = ALL_CATALOGS,
+    ) -> Iterator[dict]:
         return self._one_at_a_time(
-            thread_id, lambda: self._action(thread_id, customer_ref, message)
+            thread_id, lambda: self._action(thread_id, customer_ref, message, catalogs)
         )
 
-    def _action(self, thread_id: str, customer_ref: str, message: dict) -> Iterator[dict]:
+    def _action(
+        self, thread_id: str, customer_ref: str, message: dict, catalogs: Collection[str]
+    ) -> Iterator[dict]:
         config, pending = self._open(thread_id, customer_ref)
         if "error" in message:
             return _renderer_error(message, pending)
@@ -289,7 +355,7 @@ class AgentSession:
         answer = _ANSWERS.get((pending.value["surface"], action.name))
         if answer is None:
             return _say("Sorry, that button doesn't do anything here.")
-        return self._run(Command(resume=answer(action.context)), config)
+        return self._run(Command(resume=answer(action.context)), config, pending, catalogs)
 
     def _open(self, thread_id: str, customer_ref: str):
         config = {"configurable": {"thread_id": thread_id}}
@@ -300,20 +366,22 @@ class AgentSession:
         self._conversations.record(customer_ref, thread_id)
         return config, state.interrupts[0] if state.interrupts else None
 
-    def _run(self, value: Any, config: dict) -> Iterator[dict]:
+    def _run(
+        self, value: Any, config: dict, before: Any, catalogs: Collection[str]
+    ) -> Iterator[dict]:
+        """`before` is the screen the renderer has now, if any."""
         yield {"type": "progress", "text": "Working on it..."}
         for chunk in self._graph.stream(value, config, stream_mode="updates"):
             for node in chunk:
                 if node in _PROGRESS:
                     yield {"type": "progress", "text": _PROGRESS[node]}
         state = self._graph.get_state(config)
-        if state.interrupts:
-            pending = state.interrupts[0]
-            for message in compose(pending.value, _surface_id(pending)):
-                yield {"type": "a2ui", "message": message}
-            yield {"type": "text", "text": fallback_text(pending.value)}
-        else:
-            yield {"type": "text", "text": state.values.get("reply", "")}
+        pending = state.interrupts[0] if state.interrupts else None
+        old, new = (p and (p.value, _surface_id(p)) for p in (before, pending))
+        for message in transition(old, new, catalogs):
+            yield {"type": "a2ui", "message": message}
+        text = fallback_text(pending.value) if pending else state.values.get("reply", "")
+        yield {"type": "text", "text": text}
 
 
 def _renderer_error(message: dict, pending: Any) -> Iterator[dict]:
@@ -355,4 +423,5 @@ def _collect(events: Iterator[dict]) -> Turn:
 
 
 def _surface_id(pending: Any) -> str:
-    return f"s_{pending.id}"
+    # A screen that can be redrawn in place names itself; others are new each time.
+    return f"s_{pending.value.get('surface_id') or pending.id}"

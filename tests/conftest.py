@@ -3,20 +3,26 @@
 import pytest
 
 from pantry_agent.core import session
-from tests.a2ui_check import check_server_message
+from tests.a2ui_check import apply, check_surface
 
 
 @pytest.fixture(autouse=True)
 def a2ui_messages(monkeypatch):
     sent: list[dict] = []
-    compose = session.compose
+    surfaces: dict = {}
+    transition = session.transition
 
-    def checked(screen, surface_id):
-        messages = compose(screen, surface_id)
+    def checked(old, new, catalogs):
+        messages = transition(old, new, catalogs)
+        # A test may start several sessions; each has its own renderer.
+        if old and old[1] not in surfaces:
+            raise AssertionError(f"update or delete for a surface never created: {old[1]}")
         for message in messages:
-            check_server_message(message)
+            apply(surfaces, message)
+        if new:
+            check_surface(surfaces[new[1]])
         sent.extend(messages)
         return messages
 
-    monkeypatch.setattr(session, "compose", checked)
+    monkeypatch.setattr(session, "transition", checked)
     return sent

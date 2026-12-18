@@ -58,8 +58,9 @@ def test_a_button_press_continues_the_conversation(client):
     screen = events(say(client, "I have garlic"))[1]["message"]["createSurface"]
     got = events(press(client, screen, "confirm_pantry", {"items": screen["dataModel"]["items"]}))
     assert "Looking for recipes..." in [e.get("text") for e in got]
+    assert "deleteSurface" in got[-4]["message"]
     main = got[-3]["message"]["createSurface"]["components"]
-    assert any(c["component"] == "RecipeCardList" for c in main)
+    assert any(c["id"] == "recipes" for c in main)
 
 
 @pytest.mark.parametrize(

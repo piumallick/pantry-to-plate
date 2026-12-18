@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, TypedDict
+from uuid import uuid4
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
@@ -85,6 +86,13 @@ class State(TypedDict, total=False):
     notice: str
     explanation: str
     reply: str
+    # Names of the screens that are redrawn in place while they stay up.
+    pantry_screen: str
+    cart_screen: str
+
+
+def _new_screen(key: str) -> dict:
+    return {key: uuid4().hex}
 
 
 @dataclass(frozen=True)
@@ -127,7 +135,7 @@ def build_graph(deps: Deps, checkpointer: Any):
                 "from_photo": True,
                 "reply": "",
             }
-            return Command(goto="confirm_pantry", update=update)
+            return Command(goto="confirm_pantry", update=update | _new_screen("pantry_screen"))
         try:
             parsed = deps.model.parse_message(state["message"], list(names()))
         except ModelError:
@@ -143,7 +151,7 @@ def build_graph(deps: Deps, checkpointer: Any):
         }
         if parsed.intent == "pantry" and parsed.items:
             update["parsed_items"] = [i.model_dump() for i in parsed.items]
-            return Command(goto="confirm_pantry", update=update)
+            return Command(goto="confirm_pantry", update=update | _new_screen("pantry_screen"))
         if parsed.intent in ("saved", "history"):
             if not rows_on_file(parsed.intent, state["customer_ref"]):
                 empty = {
@@ -152,7 +160,7 @@ def build_graph(deps: Deps, checkpointer: Any):
                 }
                 return Command(goto=END, update={"reply": empty[parsed.intent]})
             update["pantry_mode"] = parsed.intent
-            return Command(goto="confirm_pantry", update=update)
+            return Command(goto="confirm_pantry", update=update | _new_screen("pantry_screen"))
         if parsed.intent == "recipes":
             # A new request: forget the earlier choice and answers.
             update |= {
@@ -212,7 +220,13 @@ def build_graph(deps: Deps, checkpointer: Any):
         else:
             found, unknown = rows_on_file(mode, state["customer_ref"]), []
         answer = interrupt(
-            {"surface": "PantryConfirm", "items": found, "unknown": unknown, "mode": mode}
+            {
+                "surface": "PantryConfirm",
+                "surface_id": state.get("pantry_screen"),
+                "items": found,
+                "unknown": unknown,
+                "mode": mode,
+            }
         )
         if (command := typed(answer)) is not None:
             return command
@@ -423,7 +437,7 @@ def build_graph(deps: Deps, checkpointer: Any):
             "draft": fresh_draft(state, slots[0]),
             "notice": "",
         }
-        return Command(goto="confirm_order", update=update)
+        return Command(goto="confirm_order", update=update | _new_screen("cart_screen"))
 
     def changes_since_review(draft: OrderDraft) -> str:
         """Why the cart the user saw is no longer right; empty if it still is."""
@@ -477,6 +491,7 @@ def build_graph(deps: Deps, checkpointer: Any):
         answer = interrupt(
             {
                 "surface": "CartReview",
+                "surface_id": state.get("cart_screen"),
                 "draft": state["draft"],
                 "total": str(draft.total),
                 "slots": state["slots"],

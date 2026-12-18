@@ -543,3 +543,20 @@ colours only); no visual styling comparison; repeatable only by hand.
 
 In the web app, once you choose, the options are replaced by one line ("Cooking: ...").
 Typing something else removes the unanswered screen. Only the current screen offers choices.
+
+## Step 27: standard components, in-place updates, client checks, negotiation
+
+**What.** The six custom components are gone; screens use the basic catalog (Column, Row, List,
+Card, Text, Image, CheckBox, ChoicePicker, TextField, Button, Modal, Divider). The session works
+out the messages between the old and new screen: update in place, or delete and create.
+`sameChoice` is our one function; a client without our catalog gets the same screens without it.
+
+**Why.** Any A2UI 1.0 renderer can now draw the whole app with no code of ours.
+
+**For your review.**
+- A plain renderer looks plainer: our web app styles by component id.
+- Recipes and store plans have one button per card instead of select-then-confirm.
+- The sides button check and other checks are conveniences; the server does not rely on them.
+
+**Checked.** Test suite; the official `@a2ui/web_core` accepted a sample of every message type
+and drew a delivery order from start to finish (a throwaway check, not part of the tests).

@@ -41,7 +41,7 @@ log = logging.getLogger(__name__)
 ThreadId = Path(pattern=r"^[A-Za-z0-9_-]{8,64}$")
 
 
-OUR_CATALOGS = [CATALOG_ID, BASIC_CATALOG_ID]
+OUR_CATALOGS = [BASIC_CATALOG_ID, CATALOG_ID]
 
 
 class _Catalogs(BaseModel):
@@ -52,21 +52,26 @@ class _Capabilities(BaseModel):
     v1_0: _Catalogs | None = Field(default=None, alias="1.0")
 
 
-def can_draw(a2ui_renderer_capabilities: str | None = Header(default=None)) -> bool:
+def renderer_catalogs(
+    a2ui_renderer_capabilities: str | None = Header(default=None),
+) -> frozenset[str]:
+    """Which of our catalogs to use. Empty means the renderer can't draw our screens."""
     if a2ui_renderer_capabilities is None:
-        return True
+        return frozenset(OUR_CATALOGS)
     try:
         offered = _Capabilities.model_validate_json(a2ui_renderer_capabilities)
     except ValueError:
         raise HTTPException(400, "unreadable A2UI renderer capabilities") from None
-    return bool(offered.v1_0) and set(OUR_CATALOGS) <= set(offered.v1_0.supportedCatalogIds)
+    ids = frozenset(offered.v1_0.supportedCatalogIds) if offered.v1_0 else frozenset()
+    # Every screen needs the basic catalog; ours only adds to it.
+    return ids & frozenset(OUR_CATALOGS) if BASIC_CATALOG_ID in ids else frozenset()
 
 
 def _text_only(events: Iterator[dict]) -> Iterator[dict]:
     drawn = False
     for event in events:
         if event["type"] == "a2ui":
-            drawn = True
+            drawn = drawn or "createSurface" in event["message"]
         elif event["type"] == "text" and drawn:
             note = "\n(This app can't show the buttons needed to carry on from here.)"
             yield {"type": "text", "text": event["text"] + note}
@@ -102,7 +107,7 @@ def create_app(session: AgentSession, edge_key: str) -> FastAPI:
             raise HTTPException(401, "no customer")
         return x_customer_ref
 
-    def respond(start, draw: bool) -> StreamingResponse:
+    def respond(start, catalogs: frozenset[str]) -> StreamingResponse:
         try:
             events = start()
             first = next(events)  # refusals surface here, while we can still set a status
@@ -111,7 +116,7 @@ def create_app(session: AgentSession, edge_key: str) -> FastAPI:
         except BusyError:
             raise HTTPException(409, "still working on your last message") from None
         events = chain([first], events)
-        if not draw:
+        if not catalogs:
             events = _text_only(events)
         return StreamingResponse(
             _sse(events),
@@ -133,29 +138,35 @@ def create_app(session: AgentSession, edge_key: str) -> FastAPI:
         body: Message,
         thread_id: str = ThreadId,
         who: str = Depends(customer),
-        draw: bool = Depends(can_draw),
+        catalogs: frozenset[str] = Depends(renderer_catalogs),
     ) -> StreamingResponse:
-        return respond(lambda: session.stream_text(thread_id, who, body.location, body.text), draw)
+        return respond(
+            lambda: session.stream_text(thread_id, who, body.location, body.text, catalogs),
+            catalogs,
+        )
 
     @app.post("/api/v1/conversations/{thread_id}/actions")
     def actions(
         body: dict,
         thread_id: str = ThreadId,
         who: str = Depends(customer),
-        draw: bool = Depends(can_draw),
+        catalogs: frozenset[str] = Depends(renderer_catalogs),
     ) -> StreamingResponse:
-        return respond(lambda: session.stream_action(thread_id, who, body), draw)
+        return respond(lambda: session.stream_action(thread_id, who, body, catalogs), catalogs)
 
     @app.post("/api/v1/conversations/{thread_id}/photos")
     def photos(
         body: Photo,
         thread_id: str = ThreadId,
         who: str = Depends(customer),
-        draw: bool = Depends(can_draw),
+        catalogs: frozenset[str] = Depends(renderer_catalogs),
     ) -> StreamingResponse:
         try:
             data = base64.b64decode(body.image, validate=True)
-            return respond(lambda: session.stream_photo(thread_id, who, body.location, data), draw)
+            return respond(
+                lambda: session.stream_photo(thread_id, who, body.location, data, catalogs),
+                catalogs,
+            )
         except (binascii.Error, BadPhotoError):
             raise HTTPException(400, "send a JPEG photo under 4 MB") from None
 

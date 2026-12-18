@@ -111,7 +111,7 @@ pantry_agent/
       optimizer.py      # trip/order planning (deterministic)
       scoring.py        # cost function, Pareto front
     ui/                 # A2UI composer: typed view-models -> A2UI messages
-      catalog.json      # custom component catalog (protocolVersion "1.0")
+      catalog.json      # our A2UI catalog (protocolVersion "1.0")
       composers.py
     ports.py            # Protocols: ModelClient, PantryRepo, RecipeRepo,
                         # AvailabilityProvider, PriceProvider, TravelTimeProvider,
@@ -329,10 +329,14 @@ cost(P) = travel_minutes(P)
 
 ### As built (2026-12-18)
 
-- Six custom components: `PantryConfirm`, `RecipeCardList`, `SidesCarousel`, `ItemCheck`,
-  `PlanComparison`, `CartReview`. `IngredientChecklist`, `TripMap`, `OrderStatus` and `CookMode`
-  from the table above aren't built.
-- Each screen is one `createSurface`; there are no streamed data-model updates.
+- **No custom components** (changed the same day): the six screens are built from the standard
+  basic catalog, with list templates bound to the data model. Our catalog holds one function,
+  `sameChoice`. The table above is the original plan.
+- A screen that stays up (new delivery time, changed prices) is updated with `updateDataModel`
+  and `updateComponents`; moving on sends `deleteSurface`.
+- Client-side checks: amount is a number, a side is ticked, the delivery time matches the quote.
+  The server enforces the rules that matter whether or not the client does.
+- Catalog negotiation: screens use only catalogs the renderer lists.
 - Our HTTP transport: `GET /api/v1/capabilities`, the `A2UI-Renderer-Capabilities` header, and
   `action` and `error` messages on the actions route.
 - The recipe fallback writes ingredients only, with no instructions, and unreviewed recipes are

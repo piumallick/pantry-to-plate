@@ -1,90 +1,199 @@
 """Build A2UI 1.0 messages for each pause in the conversation.
 
 The model never writes UI: each screen is a fixed template filled with data.
-Components say what to draw and point into the data model with {"@path": ...};
-the renderer writes the user's ticks and choices back into that data model, and
-a button sends the relevant part to us.
+Screens use only components from the standard "basic" catalog, so any A2UI 1.0
+renderer can draw them. Lists are templates over the data model, ticks and
+choices are written back into it, and a button sends the relevant part to us.
 
-Headings and buttons come from the standard "basic" catalog; the six domain
-components are ours (catalog.json).
+Our own catalog (catalog.json) adds one function. It is used only for renderers
+that say they have it; the server enforces the same rule either way.
+
+A screen that stays up is updated in place; see `transition`.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Collection
+from decimal import Decimal
 from pathlib import Path
 
 VERSION = "1.0"
 CATALOG_PATH = Path(__file__).with_name("catalog.json")
 CATALOG_ID = json.loads(CATALOG_PATH.read_text())["catalogId"]
 BASIC_CATALOG_ID = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+ALL_CATALOGS = (BASIC_CATALOG_ID, CATALOG_ID)
+
+PLACEHOLDER_IMAGE = "images/placeholder.svg"
+UNITS = {
+    "each": "items", "g": "g", "kg": "kg", "oz": "oz", "lb": "lb", "ml": "ml",
+    "l": "litres", "tsp": "tsp", "tbsp": "tbsp", "fl_oz": "fl oz", "cup": "cups",
+}  # fmt: skip
+LABELS = {
+    "recommended": "Recommended", "fastest": "Fastest", "cheapest": "Cheapest",
+    "fewest_stops": "Fewest stops", "pickup": "Pickup", "delivery": "Delivery",
+}  # fmt: skip
+_AMOUNT_PATTERN = r"^([0-9]+(\.[0-9]*)?)?$"
 
 
 def _bind(path: str) -> dict:
+    """A leading slash reads from the top; without one, from the current list item."""
     return {"@path": path}
 
 
-def _text(component_id: str, text: str | dict) -> dict:
-    return {"id": component_id, "component": "Text", "text": text, "@catalogId": BASIC_CATALOG_ID}
+def _each(template: str, path: str) -> dict:
+    return {"componentId": template, "path": path}
 
 
-def _button(component_id: str, label: str, event: str, context: dict) -> list[dict]:
-    button = {
-        "id": component_id,
-        "component": "Button",
-        "child": f"{component_id}_label",
-        "action": {"event": {"name": event, "context": context}},
-        "@catalogId": BASIC_CATALOG_ID,
-    }
+def _call(name: str, catalog: str | None = None, **args: object) -> dict:
+    call = {"@call": name, "args": args}
+    return call | {"catalogId": catalog} if catalog else call
+
+
+def _check(condition: dict, message: str) -> dict:
+    return {"condition": condition, "message": message}
+
+
+def _c(component_id: str, component: str, **properties: object) -> dict:
+    return {"id": component_id, "component": component, **properties}
+
+
+def _text(component_id: str, text: str | dict, **properties: object) -> dict:
+    return _c(component_id, "Text", text=text, **properties)
+
+
+def _button(
+    component_id: str,
+    label: str | dict,
+    event: str,
+    context: dict,
+    variant: str = "primary",
+    checks: list[dict] | None = None,
+) -> list[dict]:
+    button = _c(
+        component_id,
+        "Button",
+        child=f"{component_id}_label",
+        variant=variant,
+        action={"event": {"name": event, "context": context}},
+    )
+    if checks:
+        button["@checks"] = checks
     return [button, _text(f"{component_id}_label", label)]
 
 
-def _message(surface_id: str, title: str, main: dict, buttons: list, data: dict) -> dict:
-    note = [_text("why", _bind("/explanation"))] if data.get("explanation") else []
-    body = [_text("title", title), *note, {"id": "main", **main}]
-    button_ids = [group[0]["id"] for group in buttons]
-    root = {
-        "id": "root",
-        "component": "Column",
-        "children": [c["id"] for c in body] + button_ids,
-        "@catalogId": BASIC_CATALOG_ID,
-    }
-    return {
-        "version": VERSION,
-        "createSurface": {
-            "surfaceId": surface_id,
-            "catalogId": CATALOG_ID,
-            "components": [root, *body, *(c for group in buttons for c in group)],
-            "dataModel": data,
-        },
-    }
+def _money(value: object) -> str:
+    return f"${Decimal(str(value)):.2f}"
 
 
-def _pantry_confirm(screen: dict):
+def _plural(count: int, word: str) -> str:
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def _pantry_confirm(screen: dict, custom: bool):
     data = {
-        "items": [{"include": True, **row} for row in screen["items"]],
+        "items": [
+            {
+                "ingredient_id": row["ingredient_id"],
+                "name": row["name"],
+                "label": row["name"][:1].upper() + row["name"][1:],
+                "note": row.get("note") or "",
+                "include": row.get("include", True),
+                "amount": "" if row.get("amount") is None else f"{row['amount']:g}",
+                "unit": [row.get("unit") or "each"],
+            }
+            for row in screen["items"]
+        ],
         "unknown": screen["unknown"],
+        "unknown_text": (
+            f"I didn't recognise: {', '.join(screen['unknown'])}" if screen["unknown"] else ""
+        ),
         "mode": screen.get("mode", "add"),
     }
-    main = {"component": "PantryConfirm", "items": _bind("/items"), "unknown": _bind("/unknown")}
+    number = _call("regex", value=_bind("amount"), pattern=_AMOUNT_PATTERN)
+    body = [
+        _c("pantry", "List", children=_each("pantryRow", "/items")),
+        _c("pantryRow", "Card", child="pantryFields"),
+        _c("pantryFields", "Row", children=["keep", "keepNote", "amount", "unit"], align="center"),
+        _c("keep", "CheckBox", label=_bind("label"), value=_bind("include")),
+        _text("keepNote", _bind("note"), variant="caption"),
+        _c(
+            "amount",
+            "TextField",
+            label="Amount",
+            value=_bind("amount"),
+            variant="number",
+            **{"@checks": [_check(number, "Use a number")]},
+        ),
+        _c(
+            "unit",
+            "ChoicePicker",
+            label="Unit",
+            variant="mutuallyExclusive",
+            displayStyle="chips",  # compact; plain radios make a very tall row
+            options=[{"label": label, "value": value} for value, label in UNITS.items()],
+            value=_bind("unit"),
+        ),
+        _text("unknown", _bind("/unknown_text"), variant="caption"),
+    ]
     buttons = [_button("ok", "Looks right", "confirm_pantry", {"items": _bind("/items")})]
     titles = {
         "add": "Here's what I understood you have",
         "saved": "Your saved pantry. Untick anything that's gone.",
         "history": "Bought recently. Tick what you still have.",
     }
-    return titles[data["mode"]], main, buttons, data
+    return titles[data["mode"]], body, ["pantry", "unknown"], buttons, data
 
 
-def _recipes(screen: dict):
-    data = {"recipes": screen["recipes"], "selected": screen["recipes"][0]["id"]}
-    main = {
-        "component": "RecipeCardList",
-        "recipes": _bind("/recipes"),
-        "selected": _bind("/selected"),
+def _image(component_id: str) -> dict:
+    return _c(
+        component_id,
+        "Image",
+        url=_bind("image"),
+        description=_bind("title"),
+        fit="cover",
+        variant="mediumFeature",
+    )
+
+
+def _recipes(screen: dict, custom: bool):
+    data = {
+        "recipes": [
+            row
+            | {
+                "image": row.get("image") or PLACEHOLDER_IMAGE,
+                "badge": "AI-written" if row.get("source") == "generated" else "",
+                "time": f"{row['time_min']} min",
+                "status": (f"{row['to_buy']} to buy" if row["to_buy"] else "You have everything"),
+                "ingredients_text": "\n".join(f"• {i}" for i in row.get("ingredients", [])),
+            }
+            for row in screen["recipes"]
+        ]
     }
-    buttons = [_button("ok", "Cook this", "pick_recipe", {"recipe_id": _bind("/selected")})]
+    body = [
+        _c("recipes", "List", children=_each("recipeCard", "/recipes"), direction="horizontal"),
+        _c("recipeCard", "Card", child="recipeBody"),
+        _c(
+            "recipeBody",
+            "Column",
+            children=[
+                "recipeImage",
+                "recipeBadge",
+                "recipeTitle",
+                "recipeTime",
+                "recipeStatus",
+                "recipeIngredients",
+                "cook",
+            ],
+        ),
+        _image("recipeImage"),
+        _text("recipeBadge", _bind("badge"), variant="caption"),
+        _text("recipeTitle", _bind("title")),
+        _text("recipeTime", _bind("time"), variant="caption"),
+        _text("recipeStatus", _bind("status"), variant="caption"),
+        _text("recipeIngredients", _bind("ingredients_text"), variant="caption"),
+        *_button("cook", "Cook this", "pick_recipe", {"recipe_id": _bind("id")}),
+    ]
     title, craving = "What would you like to cook?", screen.get("craving", "")
     if screen.get("missed"):
         title = f"I couldn't find “{craving}”. How about one of these?"
@@ -92,70 +201,214 @@ def _recipes(screen: dict):
         title = "That one isn't in our recipes, so AI wrote it. Check the ingredients."
     elif craving:
         title = f"Here's what fits “{craving}”"
-    return title, main, buttons, data
+    return title, body, ["recipes"], [], data
 
 
-def _sides(screen: dict):
-    data = {"sides": screen["sides"], "selected": []}
-    main = {"component": "SidesCarousel", "sides": _bind("/sides"), "selected": _bind("/selected")}
-    buttons = [
-        _button("ok", "Add to my plan", "choose_sides", {"side_ids": _bind("/selected")}),
-        _button("skip", "No thanks", "skip_sides", {}),
-    ]
-    return "Something on the side?", main, buttons, data
-
-
-def _item_check(screen: dict):
+def _sides(screen: dict, custom: bool):
     data = {
-        "items": [{**row, "have": False} for row in screen["items"]],
-        "swaps": [{**row, "use": False} for row in screen["swaps"]],
+        "sides": [
+            row
+            | {
+                "image": row.get("image") or PLACEHOLDER_IMAGE,
+                "time": f"{row['time_min']} min",
+                "chosen": False,
+            }
+            for row in screen["sides"]
+        ]
     }
-    main = {"component": "ItemCheck", "items": _bind("/items"), "swaps": _bind("/swaps")}
-    context = {"items": _bind("/items"), "swaps": _bind("/swaps")}
-    return "Quick check", main, [_button("ok", "Continue", "check_items", context)], data
+    body = [
+        _c("sides", "List", children=_each("sideCard", "/sides"), direction="horizontal"),
+        _c("sideCard", "Card", child="sideBody"),
+        _c("sideBody", "Column", children=["sideImage", "sidePick", "sideTime"]),
+        _image("sideImage"),
+        _c("sidePick", "CheckBox", label=_bind("title"), value=_bind("chosen")),
+        _text("sideTime", _bind("time"), variant="caption"),
+    ]
+    ticked = [_bind(f"/sides/{i}/chosen") for i in range(len(data["sides"]))]
+    any_ticked = _call("or", values=ticked) if len(ticked) > 1 else ticked[0]
+    buttons = [
+        _button(
+            "ok",
+            "Add to my plan",
+            "choose_sides",
+            {"sides": _bind("/sides")},
+            checks=[_check(any_ticked, "Tick a side first")],
+        ),
+        _button("skip", "No thanks", "skip_sides", {}, variant="borderless"),
+    ]
+    return "Something on the side?", body, ["sides"], buttons, data
 
 
-def _plans(screen: dict):
+def _item_check(screen: dict, custom: bool):
     data = {
-        "options": screen["options"],
-        "selected": screen["options"][0]["id"],
+        "items": [
+            row
+            | {
+                "have": False,
+                "detail": " · ".join(
+                    filter(None, [row.get("needed") and f"needs {row['needed']}", row.get("why")])
+                ),
+            }
+            for row in screen["items"]
+        ],
+        "swaps": [
+            row | {"use_it": False, "label": f"Use your {row['use']} instead of {row['name']}"}
+            for row in screen["swaps"]
+        ],
+    }
+    for row in data["swaps"]:
+        row["substitute"], row["use"] = row["use"], row.pop("use_it")
+    body = [
+        _text("haveHeading", "Tick what you have enough of" if data["items"] else ""),
+        _c("items", "List", children=_each("itemRow", "/items")),
+        _c("itemRow", "Card", child="itemFields"),
+        _c("itemFields", "Column", children=["have", "detail"]),
+        _c("have", "CheckBox", label=_bind("name"), value=_bind("have")),
+        _text("detail", _bind("detail"), variant="caption"),
+        _text("swapHeading", "Swaps from your kitchen" if data["swaps"] else ""),
+        _c("swaps", "List", children=_each("swapRow", "/swaps")),
+        _c("swapRow", "Card", child="swap"),
+        _c("swap", "CheckBox", label=_bind("label"), value=_bind("use")),
+    ]
+    context = {"items": _bind("/items"), "swaps": _bind("/swaps")}
+    buttons = [_button("ok", "Continue", "check_items", context)]
+    shown = ["haveHeading", "items", "swapHeading", "swaps"]
+    return "Quick check", body, shown, buttons, data
+
+
+def _plan(option: dict) -> dict:
+    delivery = option["fulfillment"] == "delivery"
+    stops = (
+        [option["store_names"][0], "Your door"]
+        if delivery
+        else ["Home", *option["store_names"], "Home"]
+    )
+    fee = Decimal(option["fee"])
+    lines = [
+        {
+            "text": f"{i['packs']} × {i['name']} · {_money(i['unit_price'])} · {i['store_name']}"
+            + (f" (instead of {i['instead_of']})" if i["instead_of"] else "")
+        }
+        for i in option["items"]
+    ]
+    if fee:
+        lines.append({"text": f"Includes {_money(fee)} fee"})
+    stock = f"{round(option['p_essentials'] * 100)}% likely in stock"
+    return option | {
+        "badges": " · ".join(LABELS.get(label, label) for label in option["labels"]),
+        "total_text": _money(Decimal(option["price"]) + fee),
+        "travel_text": (
+            f"in about {round(option['wait_hours'])} h"
+            if delivery
+            else f"{option['travel_min']} min travel"
+            + (" (estimated)" if option["travel_estimated"] else "")
+        ),
+        "stock_text": stock if option["p_essentials"] >= 0.8 else f"⚠ {stock}",
+        "route": " → ".join(stops),
+        "skipped_text": (
+            f"Not included: {', '.join(option['skipped'])}" if option["skipped"] else ""
+        ),
+        "items_label": f"See {_plural(len(option['items']), 'item')}",
+        "item_lines": lines,
+    }
+
+
+def _plans(screen: dict, custom: bool):
+    data = {
+        "options": [_plan(o) for o in screen["options"]],
         "explanation": screen.get("explanation", ""),
     }
-    main = {
-        "component": "PlanComparison",
-        "options": _bind("/options"),
-        "selected": _bind("/selected"),
-    }
-    buttons = [_button("ok", "Choose", "choose_plan", {"option_id": _bind("/selected")})]
-    return "How do you want to get the rest?", main, buttons, data
+    body = [
+        _c("options", "List", children=_each("planCard", "/options")),
+        _c("planCard", "Card", child="planBody"),
+        _c(
+            "planBody",
+            "Column",
+            children=["badges", "figures", "route", "skipped", "planItems", "choose"],
+        ),
+        _text("badges", _bind("badges"), variant="caption"),
+        _c("figures", "Row", children=["total", "travel", "stock"], align="end"),
+        _text("total", _bind("total_text")),
+        _text("travel", _bind("travel_text")),
+        _text("stock", _bind("stock_text")),
+        _text("route", _bind("route")),
+        _text("skipped", _bind("skipped_text"), variant="caption"),
+        _c("planItems", "Modal", trigger="itemsLabel", content="itemList"),
+        _text("itemsLabel", _bind("items_label")),
+        _c("itemList", "List", children=_each("itemLine", "item_lines")),
+        _text("itemLine", _bind("text")),
+        *_button("choose", "Choose", "choose_plan", {"option_id": _bind("id")}),
+    ]
+    return "How do you want to get the rest?", body, ["options"], [], data
 
 
-def _cart(screen: dict):
+def _cart(screen: dict, custom: bool):
     draft = screen["draft"]
     data = {
-        "lines": draft["lines"],
+        "lines": [
+            line
+            | {
+                "text": f"{line['packs']} × {line['name']}",
+                "amount": _money(line["packs"] * Decimal(line["unit_price"])),
+            }
+            for line in draft["lines"]
+        ],
         "total": screen["total"],
-        "slots": screen["slots"],
-        "slot_id": draft["slot_id"],
+        "total_text": f"Total with fees: {_money(screen['total'])}",
+        "place_label": f"Place order, {_money(screen['total'])}",
+        "slot_options": [s["id"] for s in screen["slots"]],
+        "slot": [draft["slot_id"]],
+        "quoted_slot": draft["slot_id"],
         "notice": screen["notice"],
     }
-    main = {
-        "component": "CartReview",
-        "lines": _bind("/lines"),
-        "total": _bind("/total"),
-        "slots": _bind("/slots"),
-        "selectedSlot": _bind("/slot_id"),
-        "notice": _bind("/notice"),
-    }
-    # The token is written straight into the button, outside the data model.
-    # The time on screen goes along, so a different pick can't order the old one.
-    confirm = {"token": screen["confirmation_token"], "slot_id": _bind("/slot_id")}
-    buttons = [
-        _button("confirm", f"Place order, ${screen['total']}", "confirm_order", confirm),
-        _button("slot", "Change time", "change_slot", {"slot_id": _bind("/slot_id")}),
-        _button("cancel", "Cancel", "cancel_order", {}),
+    slots = [
+        {
+            "label": f"{s['label']} ("
+            + (f"{_money(s['fee'])} fee" if Decimal(str(s["fee"])) else "free")
+            + ")",
+            "value": s["id"],
+        }
+        for s in screen["slots"]
     ]
-    return "Review your order", main, buttons, data
+    body = [
+        _text("notice", _bind("/notice")),
+        _c("lines", "List", children=_each("line", "/lines")),
+        _c("line", "Row", children=["lineName", "lineAmount"], justify="spaceBetween"),
+        _text("lineName", _bind("text")),
+        _text("lineAmount", _bind("amount")),
+        _c("rule", "Divider"),
+        _text("cartTotal", _bind("/total_text")),
+        _c(
+            "slot",
+            "ChoicePicker",
+            label="When",
+            variant="mutuallyExclusive",
+            displayStyle="chips",
+            options=slots,
+            value=_bind("/slot"),
+        ),
+    ]
+    # Which time is ticked goes along, so a different pick can't order the old one.
+    confirm = {"token": screen["confirmation_token"], "slot": _bind("/slot")}
+    place_checks = change_checks = None
+    if custom:
+        same = _call("sameChoice", CATALOG_ID, value=_bind("/slot"), expected=_bind("/quoted_slot"))
+        place_checks = [_check(same, "Press Change time to see the price for that time")]
+        change_checks = [_check(_call("not", value=same), "Pick a different time first")]
+    buttons = [
+        _button("confirm", _bind("/place_label"), "confirm_order", confirm, checks=place_checks),
+        _button(
+            "change",
+            "Change time",
+            "change_slot",
+            {"slot": _bind("/slot")},
+            variant="default",
+            checks=change_checks,
+        ),
+        _button("cancel", "Cancel", "cancel_order", {}, variant="borderless"),
+    ]
+    shown = ["notice", "lines", "rule", "cartTotal", "slot"]
+    return "Review your order", body, shown, buttons, data
 
 
 _SCREENS: dict[str, Callable] = {
@@ -168,13 +421,76 @@ _SCREENS: dict[str, Callable] = {
 }
 
 
-def compose(screen: dict, surface_id: str) -> list[dict]:
-    return [_message(surface_id, *_SCREENS[screen["surface"]](screen))]
+def compose(screen: dict, surface_id: str, catalogs: Collection[str] = ALL_CATALOGS) -> dict:
+    """The createSurface message for a screen, using only catalogs the renderer has."""
+    custom = CATALOG_ID in catalogs
+    title, body, shown, buttons, data = _SCREENS[screen["surface"]](screen, custom)
+    note = [_text("why", _bind("/explanation"))] if data.get("explanation") else []
+    root = _c(
+        "root",
+        "Column",
+        children=["title", *(n["id"] for n in note), *shown, *(b[0]["id"] for b in buttons)],
+    )
+    return {
+        "version": VERSION,
+        "createSurface": {
+            "surfaceId": surface_id,
+            "catalogId": BASIC_CATALOG_ID,
+            "components": [
+                root,
+                _text("title", title),
+                *note,
+                *body,
+                *(c for group in buttons for c in group),
+            ],
+            "dataModel": data,
+        },
+    }
+
+
+def _changes(old: dict, new: dict) -> list[dict]:
+    """What turns one version of a surface into the next."""
+    surface_id = new["surfaceId"]
+    before = {c["id"]: c for c in old["components"]}
+    components = [c for c in new["components"] if before.get(c["id"]) != c]
+    messages = [
+        # A null value removes the key.
+        {"surfaceId": surface_id, "path": f"/{key}", "value": new["dataModel"].get(key)}
+        for key in {**old["dataModel"], **new["dataModel"]}
+        if old["dataModel"].get(key) != new["dataModel"].get(key)
+    ]
+    out = [{"version": VERSION, "updateDataModel": m} for m in messages]
+    if components:
+        update = {"surfaceId": surface_id, "components": components}
+        out.append({"version": VERSION, "updateComponents": update})
+    return out
+
+
+def transition(
+    old: tuple[dict, str] | None,
+    new: tuple[dict, str] | None,
+    catalogs: Collection[str] = ALL_CATALOGS,
+) -> list[dict]:
+    """Messages that take the renderer from one screen to the next.
+
+    Each side is (screen, surface id), or None when there is no screen. The same
+    surface id means the screen stays and is updated in place.
+    """
+    if old and new and old[1] == new[1]:
+        return _changes(
+            compose(*old, catalogs)["createSurface"], compose(*new, catalogs)["createSurface"]
+        )
+    messages = []
+    if old:
+        messages.append({"version": VERSION, "deleteSurface": {"surfaceId": old[1]}})
+    if new:
+        messages.append(compose(*new, catalogs))
+    return messages
 
 
 def fallback_text(screen: dict) -> str:
     """For clients that can't draw A2UI, and for reading transcripts."""
-    title, _, _, data = _SCREENS[screen["surface"]](screen)
+    title, _, _, _, data = _SCREENS[screen["surface"]](screen, False)
     rows = []
     for key in ("items", "swaps", "recipes", "sides", "options", "lines"):
         for row in data.get(key, []):
@@ -182,7 +498,7 @@ def fallback_text(screen: dict) -> str:
             if key == "options":
                 name = f"{name}: {row['fulfillment']}, ${row['price']}"
             if key == "swaps":
-                name = f"use your {row['use']} instead of {name}"
+                name = f"use your {row['substitute']} instead of {name}"
             rows.append(f"- {name}")
     if "total" in data:
         rows.append(f"Total ${data['total']}. {data['notice']}".strip())
