@@ -22,6 +22,8 @@ from pantry_agent.core.domain.recommend import (
 from pantry_agent.core.domain.sourcing import Offer, SourcedNeed, source_needs
 from pantry_agent.core.domain.substitutions import Substitution, pantry_substitutes
 from pantry_agent.core.ports import Channel, GeoPoint, Ports
+from pantry_agent.core.recipe_writer import suits
+from pantry_agent.core.review import Status
 
 NEAREST_STORES = 10
 # More than we show: allergen and time filters remove some.
@@ -74,7 +76,19 @@ def search_recipes(ports: Ports, craving: str) -> Sequence[str] | None:
     """Recipe ids that fit what the user fancies. None: nothing to narrow by."""
     if not craving or ports.search is None:
         return None
-    return ports.search.search(craving, SEARCH_LIMIT)
+    found = list(ports.search.search(craving, SEARCH_LIMIT))
+    if ports.review:  # the search index is built from the catalog, not from approvals
+        ids_by_name = {
+            name.lower(): i.id
+            for i in ports.catalog.ontology().values()
+            for name in (i.name, *i.synonyms)
+        }
+        found += [
+            item.recipe.id
+            for item in ports.review.items(Status.APPROVED)
+            if item.recipe.id not in found and suits(craving, item.recipe, ids_by_name)
+        ]
+    return found
 
 
 def suggest_recipes(

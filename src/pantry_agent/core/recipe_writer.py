@@ -36,6 +36,14 @@ def dish_key(dish: str) -> str:
     return " ".join(sorted(_words(dish)))
 
 
+def suits(craving: str, recipe: Recipe, ids_by_name: Mapping[str, str]) -> bool:
+    """Whether most of what they fancy is in the title or the ingredient names."""
+    used = {line.ingredient_id for line in recipe.ingredients}
+    text = " ".join([recipe.title, *(n for n, i in ids_by_name.items() if i in used)])
+    asked = _words(craving)
+    return len(asked & _words(text)) * 2 > len(asked)
+
+
 def title_fits(dish: str, title: str) -> bool:
     """Whether a catalog title is the dish that was named.
 

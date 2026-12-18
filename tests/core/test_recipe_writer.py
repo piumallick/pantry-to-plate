@@ -134,3 +134,13 @@ def test_the_queue_file_is_shared(tmp_path):
     assert other.decide("pancake", Status.APPROVED)
     assert "Pancakes" in [r.title for r in ports.recipes.all()]
     assert not other.decide("nothing", Status.APPROVED)
+
+
+def test_an_approved_recipe_is_found_by_a_broader_request():
+    ports = sample_ports()
+    App(ports).say("I want to make garlic butter rice")
+    before = App(ports).say("Cook something with butter")
+    assert "Garlic butter rice" not in [r["title"] for r in before.data["recipes"]]
+    ports.review.decide("butter garlic rice", Status.APPROVED)
+    after = App(ports).say("Cook something with butter")
+    assert "Garlic butter rice" in [r["title"] for r in after.data["recipes"]]

@@ -486,6 +486,11 @@ again. Stored: the normalized dish name and the recipe, nothing about the custom
 | Unreviewed recipes are still shown, labelled | As before; only rejection blocks them. |
 | Local development uses `.review-queue.json` | The command and the server are separate processes. |
 
-**Still open:** reviewers can't edit a draft; approved recipes have no photo and aren't in
-craving search ("something with rice"), only found by name. The catalog plus approvals is read
+**Still open:** reviewers can't edit a draft; approved recipes have no photo. The catalog plus approvals is read
 on each use, which suits a pilot. The deployment needs `setup()` run again for the new table.
+
+## Step 22: approved recipes in broader requests
+
+"Something with butter" now finds approved recipes too: a word match on title and ingredient
+names, added to the search results. The AI Search index isn't rebuilt, so approved recipes
+are matched by words, not by meaning. Without any search set up, nothing changes.
