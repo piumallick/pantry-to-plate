@@ -427,3 +427,9 @@ delete their saved data on request; the model's one-line explanation doesn't say
 
 **Still open:** 30-day retention is a default to agree with privacy. Pictures from another host
 need adding to the web page's content policy. Data held by the model service or logs is not covered.
+
+## Step 16: real recipe photos
+
+Five photos from Wikimedia Commons replace the drawings, credited on `web/credits.html`
+(public domain, CC BY 2.0, CC BY-SA 3.0). Metadata is stripped. The raita picture is cacık.
+Demo use: a retailer would supply its own photography.
