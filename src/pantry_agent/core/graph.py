@@ -355,28 +355,31 @@ def build_graph(deps: Deps, checkpointer: Any):
             swapped=state.get("swapped", []),
             extra=_written(state),
         )
-        unsure = [line for line in gap.lines if line.status is GapStatus.CHECK]
+        # Ask about all we can't vouch for: they may well have things they never mentioned.
+        ask = [line for line in gap.lines if line.status is GapStatus.CHECK or line.must_buy]
         ontology = ports.catalog.ontology()
         swaps = pantry_substitutes(
             gap, pantry, safe_substitutions(ports, state["customer_ref"]), ontology
         )
-        if not unsure and not swaps:
+        if not ask and not swaps:
             return Command(goto="plan")
-        rows = [views.check_row(line, ontology) for line in unsure]
+        rows = [views.check_row(line, ontology) for line in ask]
         offers = [views.swap_row(k, v, ontology) for k, v in swaps.items()]
         answer = interrupt({"surface": "ItemCheck", "items": rows, "swaps": offers})
         if (command := typed(answer)) is not None:
             return command
         have = _strings(answer, "have")
         use = _strings(answer, "use_swaps")
-        asked = {line.ingredient_id for line in unsure}
-        # Anything asked about and not ticked counts as "no".
+        asked = {line.ingredient_id for line in ask}
+        # An unticked doubt means "no", so ignore that pantry entry. An unticked shortfall
+        # changes nothing: what the pantry does hold still counts.
+        unsure = {line.ingredient_id for line in ask if line.status is GapStatus.CHECK}
         return Command(
             goto="plan",
             update={
                 "swapped": [*state.get("swapped", []), *sorted(set(swaps) & use)],
                 "confirmed": [*confirmed, *sorted(asked & have)],
-                "denied": [*denied, *sorted(asked - have)],
+                "denied": [*denied, *sorted(unsure - have)],
             },
         )
 

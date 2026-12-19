@@ -46,13 +46,18 @@ class Chat:
         return self.deps.orders.orders
 
 
+def held_but_unsure(chat):
+    """Tick only what the pantry already holds, so there is still something to buy."""
+    return [i["ingredient_id"] for i in chat.screen["items"] if i["why"]]
+
+
 def at_plan_choice(recipe="rcp:tomato_spaghetti"):
     chat = Chat().say("I have garlic")
     chat.press(items=chat.screen["items"])
     chat.press(recipe_id=recipe)
     chat.press(side_ids=[])
     if chat.surface == "ItemCheck":
-        chat.press(have=[i["ingredient_id"] for i in chat.screen["items"]])
+        chat.press(have=held_but_unsure(chat))
     assert chat.surface == "PlanComparison"
     return chat
 
@@ -87,6 +92,26 @@ def test_unsure_items_are_asked_about():
     assert "Garlic, 3 heads" in bought
 
 
+def test_things_never_mentioned_are_asked_about_and_not_bought_if_ticked():
+    chat = Chat().say("what can I cook?")
+    chat.press(recipe_id="rcp:tomato_spaghetti")
+    chat.press(side_ids=[])
+    assert chat.surface == "ItemCheck"
+    asked = [i["ingredient_id"] for i in chat.screen["items"]]
+    assert asked == ["ing:spaghetti", "ing:tomato", "ing:garlic"]  # not the salt
+    chat.press(have=["ing:spaghetti", "ing:garlic"])
+    names = {i["name"] for o in chat.screen["options"] for i in o["items"]}
+    assert names == {"Vine tomato"}
+
+
+def test_ticking_everything_leaves_nothing_to_buy():
+    chat = Chat().say("what can I cook?")
+    chat.press(recipe_id="rcp:tomato_spaghetti")
+    chat.press(side_ids=[])
+    chat.press(have=[i["ingredient_id"] for i in chat.screen["items"]])
+    assert "You have everything" in chat.reply
+
+
 def test_in_store_choice_ends_with_a_shopping_list():
     chat = at_plan_choice()
     trip = next(o for o in chat.screen["options"] if o["fulfillment"] == "in_store")
@@ -101,7 +126,7 @@ def test_typing_mid_flow_updates_the_plan_for_the_same_recipe():
     assert chat.surface == "PantryConfirm"
     chat.press(items=chat.screen["items"])
     if chat.surface == "ItemCheck":
-        chat.press(have=[i["ingredient_id"] for i in chat.screen["items"]])
+        chat.press(have=held_but_unsure(chat))
     assert chat.surface == "PlanComparison"
     names = [i["name"] for o in chat.screen["options"] for i in o["items"]]
     assert "Vine tomato" not in names

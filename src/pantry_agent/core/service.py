@@ -150,8 +150,8 @@ def check_gap(
         recipes, pantry, ontology, servings=profile.household_size, out_of=profile.out_of
     )
     lines = tuple(
-        replace(line, status=GapStatus.HAVE, note="")
-        if line.status is GapStatus.CHECK and line.ingredient_id in confirmed
+        replace(line, status=GapStatus.HAVE, missing=None, note="")
+        if (line.status is GapStatus.CHECK or line.must_buy) and line.ingredient_id in confirmed
         else replace(line, status=GapStatus.HAVE, missing=None, note="using a swap from home")
         if line.must_buy and line.ingredient_id in swapped
         else line

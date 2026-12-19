@@ -241,6 +241,9 @@ def _sides(screen: dict, custom: bool):
     return "Something on the side?", body, ["sides"], buttons, data
 
 
+_HAVE_QUESTION = "Which of these do you already have at home? Tick what you have enough of."
+
+
 def _item_check(screen: dict, custom: bool):
     data = {
         "items": [
@@ -261,7 +264,7 @@ def _item_check(screen: dict, custom: bool):
     for row in data["swaps"]:
         row["substitute"], row["use"] = row["use"], row.pop("use_it")
     body = [
-        _text("haveHeading", "Tick what you have enough of" if data["items"] else ""),
+        _text("haveHeading", _HAVE_QUESTION if data["items"] else ""),
         _c("items", "List", children=_each("itemRow", "/items")),
         _c("itemRow", "Card", child="itemFields"),
         _c("itemFields", "Column", children=["have", "detail"]),

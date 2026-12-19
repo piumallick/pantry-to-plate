@@ -102,7 +102,7 @@ def to_cart(app):
     app.data["selected"] = "rcp:tomato_spaghetti"
     app.press("pick_recipe").press("skip_sides")
     for row in app.data["items"]:
-        row["have"] = True
+        row["have"] = bool(row["why"])
     app.press("check_items")
     app.data["selected"] = next(
         o["id"] for o in app.data["options"] if o["fulfillment"] == "delivery"
@@ -172,7 +172,7 @@ def test_chosen_side_is_shopped_for():
     app.press("choose_sides")
     assert app.kind == "ItemCheck"  # "spaghetti" came with no amount
     for row in app.data["items"]:
-        row["have"] = True
+        row["have"] = bool(row["why"])
     app.press("check_items")
     names = [i["name"] for o in app.data["options"] for i in o["items"]]
     assert "Cucumber" in names
@@ -186,7 +186,7 @@ def test_swap_from_home_is_offered_and_used():
     assert [s["use"] for s in app.data["swaps"]] == [False]
     app.data["swaps"][0]["use"] = True
     for row in app.data["items"]:
-        row["have"] = True
+        row["have"] = bool(row["why"])
     app.press("check_items")
     names = [i["name"] for o in app.data.get("options", []) for i in o["items"]]
     assert "Yellow onion" not in names and "Shallots 8 oz" not in names

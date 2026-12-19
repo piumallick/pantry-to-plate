@@ -37,6 +37,12 @@ function reset() {
   $("log").replaceChildren(bubble("agent", "Hi! Tell me what's in your kitchen, send a photo, or ask what to cook."));
   steps(-1);
   panel();
+  chips();
+}
+
+// Suggestions start something new, so they stay out of the way while a screen awaits an answer.
+function chips() {
+  $("chips").hidden = latest !== null;
 }
 
 function bubble(who, ...content) {
@@ -202,6 +208,7 @@ async function turn(path, body, summary = "") {
     busy = false;
   }
   show(result, summary);
+  chips();
   return result;
 }
 
