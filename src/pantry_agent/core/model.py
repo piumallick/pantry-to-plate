@@ -11,6 +11,8 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from pantry_agent.core.domain.ingredients import Allergen, Diet
+
 
 class ParsedItem(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -28,6 +30,13 @@ class ParsedMessage(BaseModel):
     max_time_min: int | None = None
     # How many dinners they want planned, for intent "week".
     meals: int | None = Field(default=None, ge=1, le=7)
+    # Lasting things about them, only if they stated them about themselves.
+    avoid: tuple[Allergen, ...] = ()
+    diet: Diet | None = None
+    household_size: int | None = Field(default=None, ge=1, le=12)
+    unknown_allergies: tuple[str, ...] = Field(default=(), max_length=10)
+    removes_preference: bool = False  # "I'm not allergic to eggs any more"
+    dont_save: bool = False  # "just for today"
     # What they fancy, e.g. "something creamy"; empty if they didn't say.
     craving: str = Field(default="", max_length=200)
     # A particular dish they named ("pancakes"); empty for vague wishes.

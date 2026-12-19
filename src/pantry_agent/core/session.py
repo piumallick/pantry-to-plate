@@ -195,7 +195,8 @@ class AgentSession:
 
     The stream_* methods yield events as they happen:
         {"type": "progress", "text": ...}   {"type": "a2ui", "message": ...}
-        {"type": "text", "text": ...}       (always the last one)
+        {"type": "note", "text": ...}       something we saved about them
+        {"type": "text", "text": ...}       (always the last one; includes any note)
     send_* collect the same events into one Turn.
 
     A conversation handles one message at a time. Refusals (someone else's
@@ -418,8 +419,12 @@ class AgentSession:
     ) -> Iterator[dict]:
         """`before` is the screen the renderer has now, if any."""
         yield {"type": "progress", "text": "Working on it..."}
+        note = ""
         for chunk in self._graph.stream(value, config, stream_mode="updates"):
-            for node in chunk:
+            for node, update in chunk.items():
+                if node == "understand" and update and update.get("note"):
+                    note = update["note"]
+                    yield {"type": "note", "text": note}
                 if node in _PROGRESS:
                     yield {"type": "progress", "text": _PROGRESS[node]}
         state = self._graph.get_state(config)
@@ -428,7 +433,7 @@ class AgentSession:
         for message in transition(old, new, catalogs, self._maps):
             yield {"type": "a2ui", "message": message}
         text = fallback_text(pending.value) if pending else state.values.get("reply", "")
-        yield {"type": "text", "text": text}
+        yield {"type": "text", "text": f"{note}\n{text}" if note else text}
 
 
 def _renderer_error(message: dict, pending: Any) -> Iterator[dict]:

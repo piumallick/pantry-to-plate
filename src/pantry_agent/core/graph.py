@@ -21,7 +21,7 @@ Answers are either a button press ({"recipe_id": ...}) or typed text
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Any, TypedDict
 from uuid import uuid4
@@ -30,14 +30,14 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from pydantic import ValidationError
 
-from pantry_agent.core import views
+from pantry_agent.core import preferences, views
 from pantry_agent.core.domain.gap import GapStatus
 from pantry_agent.core.domain.pantry import PantryItem, PantrySource
 from pantry_agent.core.domain.quantities import Quantity, Unit, UnknownUnitError
 from pantry_agent.core.domain.recipes import Recipe
 from pantry_agent.core.domain.substitutions import pantry_substitutes
 from pantry_agent.core.explain import explain_options
-from pantry_agent.core.model import ModelClient, ModelError, ParsedItem
+from pantry_agent.core.model import ModelClient, ModelError, ParsedItem, ParsedMessage
 from pantry_agent.core.orders import (
     ConfirmationError,
     Confirmations,
@@ -96,6 +96,8 @@ class State(TypedDict, total=False):
     draft: dict
     slots: list[dict]
     notice: str
+    note: str  # what we just saved about them
+    for_now: dict  # preferences they asked us not to save
     explanation: str
     reply: str
     # Names of the screens that are redrawn in place while they stay up.
@@ -117,6 +119,28 @@ class Deps:
 
 def build_graph(deps: Deps, checkpointer: Any):
     ports = deps.ports
+
+    def mine(state: State) -> Ports:
+        """Ports as this conversation sees them."""
+        if not (extra := state.get("for_now")):
+            return ports
+        return replace(ports, profiles=preferences.ForThisChat(ports.profiles, extra))
+
+    def remember(state: State, parsed: ParsedMessage) -> dict:
+        found = preferences.changes(parsed)
+        update: dict = {"note": preferences.note(parsed)}
+        if not found:
+            return update
+        customer, for_now = state["customer_ref"], state.get("for_now") or {}
+        if parsed.dont_save:
+            avoid = sorted({*for_now.get("avoid", []), *found.get("avoid", [])})
+            update["for_now"] = for_now | found | ({"avoid": avoid} if avoid else {})
+        else:
+            profile = preferences.apply(ports.profiles.get(customer), found)
+            ports.profiles.save(customer, profile)
+            # What they've now saved replaces an earlier "just for today".
+            update["for_now"] = {k: v for k, v in for_now.items() if k not in found}
+        return update
 
     def names() -> dict[str, str]:
         """Every name and synonym -> ingredient id."""
@@ -162,7 +186,7 @@ def build_graph(deps: Deps, checkpointer: Any):
         except ModelError:
             busy = "I'm having trouble understanding messages right now. Please try again."
             return Command(goto=END, update={"reply": busy})
-        update: dict = {
+        update: dict = remember(state, parsed) | {
             "max_time_min": parsed.max_time_min,
             "craving": parsed.craving,
             "dish": parsed.dish,
@@ -179,7 +203,7 @@ def build_graph(deps: Deps, checkpointer: Any):
                     "saved": "Your saved pantry is empty. Tell me what you have.",
                     "history": "I found no recent purchases to add.",
                 }
-                return Command(goto=END, update={"reply": empty[parsed.intent]})
+                return Command(goto=END, update=update | {"reply": empty[parsed.intent]})
             update["pantry_mode"] = parsed.intent
             return Command(goto="confirm_pantry", update=update | _new_screen("pantry_screen"))
         if parsed.intent in ("recipes", "week"):
@@ -195,6 +219,9 @@ def build_graph(deps: Deps, checkpointer: Any):
                 "denied": [],
             }
             return Command(goto="suggest", update=update)
+        if update["note"]:  # they only told us about themselves
+            again = "Ask me what to cook and I'll apply it."
+            return Command(goto=END, update=update | {"reply": again})
         return Command(goto=END, update={"reply": HELP})
 
     def rows_on_file(mode: str, customer: str) -> list[dict]:
@@ -305,21 +332,23 @@ def build_graph(deps: Deps, checkpointer: Any):
         customer, limit = state["customer_ref"], state.get("max_time_min")
         if state.get("meals_wanted"):
             dinners = [r.id for r in ports.recipes.all() if r.dinner]
-            matches = suggest_recipes(ports, customer, max_time_min=limit, only=dinners, limit=8)
+            matches = suggest_recipes(
+                mine(state), customer, max_time_min=limit, only=dinners, limit=8
+            )
             if not matches:
                 return Command(goto=END, update={"reply": "I don't have dinners that fit."})
             cards = [views.recipe_card(m, ports.catalog.ontology()) for m in matches]
             return Command(goto="pick_meals", update={"recipes": cards})
-        found = search_recipes(ports, state.get("craving", ""))
-        matches = suggest_recipes(ports, customer, max_time_min=limit, only=found)
+        found = search_recipes(mine(state), state.get("craving", ""))
+        matches = suggest_recipes(mine(state), customer, max_time_min=limit, only=found)
         missed = found is not None and not matches
         if missed:  # say so, and show what we do have
-            matches = suggest_recipes(ports, customer, max_time_min=limit)
+            matches = suggest_recipes(mine(state), customer, max_time_min=limit)
         written, takes_sides = None, False
         if dish := state.get("dish", ""):
             fitting = [r.id for r in ports.recipes.all() if title_fits(dish, r.title)]
             if fitting:  # we hold it, perhaps under a slightly different name
-                if ours := suggest_recipes(ports, customer, max_time_min=limit, only=fitting):
+                if ours := suggest_recipes(mine(state), customer, max_time_min=limit, only=fitting):
                     matches, missed = ours, False
                 else:
                     missed = True
@@ -329,7 +358,9 @@ def build_graph(deps: Deps, checkpointer: Any):
                 if draft := write_recipe(deps.model, dish, names()):
                     recipe, sides_suit = draft
                     # The same allergy and time rules as for any recipe.
-                    safe = suggest_recipes(ports, customer, max_time_min=limit, recipes=[recipe])
+                    safe = suggest_recipes(
+                        mine(state), customer, max_time_min=limit, recipes=[recipe]
+                    )
                     if ports.review:
                         status = ports.review.submit(dish_key(dish), recipe, sides_suit)
                         if status is Status.REJECTED:
@@ -387,7 +418,7 @@ def build_graph(deps: Deps, checkpointer: Any):
             if not state.get("takes_sides"):
                 return Command(goto="check_items", update={"side_ids": []})
             paired = None
-        sides = safe_sides(ports, state["customer_ref"], paired)
+        sides = safe_sides(mine(state), state["customer_ref"], paired)
         if not sides:
             return Command(goto="check_items")
         rows = [
@@ -412,7 +443,7 @@ def build_graph(deps: Deps, checkpointer: Any):
         confirmed, denied = state.get("confirmed", []), state.get("denied", [])
         try:
             pantry, gap = check_gap(
-                ports,
+                mine(state),
                 state["customer_ref"],
                 _dishes(state),
                 confirmed=confirmed,
@@ -426,7 +457,7 @@ def build_graph(deps: Deps, checkpointer: Any):
         ask = [line for line in gap.lines if line.status is GapStatus.CHECK or line.must_buy]
         ontology = ports.catalog.ontology()
         swaps = pantry_substitutes(
-            gap, pantry, safe_substitutions(ports, state["customer_ref"]), ontology
+            gap, pantry, safe_substitutions(mine(state), state["customer_ref"]), ontology
         )
         if not ask and not swaps:
             return Command(goto="plan")
@@ -466,7 +497,7 @@ def build_graph(deps: Deps, checkpointer: Any):
 
     def shop(state: State):
         return plan_shopping(
-            ports,
+            mine(state),
             state["customer_ref"],
             _dishes(state),
             GeoPoint(**state["location"]),

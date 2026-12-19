@@ -30,7 +30,8 @@ tomato omelette and garlic butter rice.
   `PANTRY_MAPS_KEY` in `.env` it is an Azure Maps street map; without, a plain drawing
 - Recipes written by the model for dishes we lack, checked, labelled and queued for review
 - "Delete my data", conversation expiry (30 days)
-- Allergy, diet (vegetarian, vegan) and household size settings
+- Allergy, diet (vegetarian, vegan) and household size settings, also picked up from chat and
+  saved unless you say not to ("just for today"). Chat never removes an allergy
 - Cooking steps for the sample recipes (written for four; AI-written dishes have none)
 - Meal plans: several dinners with one combined shop ("plan 3 dinners")
 - "Use it up first": food close to spoiling ranks its recipes higher, from estimated shelf lives

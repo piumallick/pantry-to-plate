@@ -9,3 +9,4 @@ dist/
 *.egg-info/
 azure-map.jpg
 .events.jsonl*
+.profiles.json*

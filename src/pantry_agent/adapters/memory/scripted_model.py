@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 
+from pantry_agent.core.domain.ingredients import Allergen, Diet
 from pantry_agent.core.explain import template
 from pantry_agent.core.model import DraftIngredient, DraftRecipe, ParsedItem, ParsedMessage
 
@@ -36,6 +37,66 @@ _CANNED = {
 }
 
 
+_ALLERGENS = {
+    "milk": "milk", "dairy": "milk", "lactose": "milk", "egg": "egg", "eggs": "egg",
+    "fish": "fish", "shellfish": "shellfish", "shrimp": "shellfish", "prawns": "shellfish",
+    "tree nut": "tree_nut", "tree nuts": "tree_nut", "nut": "tree_nut peanut",
+    "nuts": "tree_nut peanut", "peanut": "peanut", "peanuts": "peanut", "wheat": "wheat",
+    "gluten": "wheat", "soy": "soy", "soya": "soy", "sesame": "sesame",
+}  # fmt: skip
+_WORD = "|".join(sorted(_ALLERGENS, key=len, reverse=True))
+_WHO = r"(?:\b(?:and )?(?:i'm|i am|we're|we are|i have|we have|my \w+ is|my \w+ has)\s+)?"
+_NOT = rf"{_WHO}(?:not|no longer)\s+(?:allergic to|intolerant to|vegan|vegetarian)[^,.;!?]*"
+_ALLERGY = (
+    rf"{_WHO}(?:allergic|intolerant) to\s+([^.;!?]+?)"
+    r"(?=$|[.;!?]|,? (?:and )?(?:i|we|so|what|can|but|just|don't|only)\b)",
+    rf"{_WHO}(?:an? )?\b({_WORD})[ -](?:allergy|intolerance|intolerant)\b",
+)
+_DIET = r"\b(?:i'm|i am|we're|we are)\s+(?:a )?(vegan|vegetarian)\b"
+_PEOPLE = (
+    r"\b(?:(?:i'm |we're )?cooking for|family of|there are)\s+(\d{1,2})\b(?!\s*min)"
+    r"(?: people| of us)?"
+)
+_DONT_SAVE = (
+    r"\b(?:(?:please )?(?:don't|do not) (?:save|remember)(?: (?:that|this|it))?"
+    r"|(?:just|only)(?: for)? (?:today|tonight|now|once|this time)"
+    r"|(?:for )?(?:today|tonight|this time) only)\b"
+)
+
+
+def _preferences(text: str) -> tuple[dict, str]:
+    """What they said about themselves, and the message with that part taken out."""
+    found: dict = {}
+    avoid, unknown = set(), []
+
+    def take(pattern: str, use) -> None:
+        nonlocal text
+        for match in re.finditer(pattern, text):
+            use(match)
+        text = re.sub(pattern, " ", text)
+
+    def allergy(match) -> None:
+        for part in re.split(r",|\band\b|\bor\b|&", match[1]):
+            name = re.sub(r"^\s*(?:to |all |any )?", "", part).strip()
+            name = re.sub(r"(?:\s+(?:too|also|as well|now|please|but))+$", "", name)
+            if name in _ALLERGENS:
+                avoid.update(Allergen(a) for a in _ALLERGENS[name].split())
+            elif name:
+                unknown.append(name[:40])
+
+    take(_DONT_SAVE, lambda m: found.update(dont_save=True))
+    take(_NOT, lambda m: found.update(removes_preference=True))
+    for pattern in _ALLERGY:
+        take(pattern, allergy)
+    take(_DIET, lambda m: found.update(diet=Diet(m[1])))
+    take(_PEOPLE, lambda m: found.update(household_size=int(m[1])) if 0 < int(m[1]) <= 12 else None)
+    if avoid:
+        found["avoid"] = tuple(sorted(avoid))
+    if unknown:
+        found["unknown_allergies"] = tuple(unknown[:10])
+    return found, text
+
+
 class ScriptedModel:
     def write_recipe(self, dish: str, known_names: list[str]) -> DraftRecipe | None:
         if dish not in _CANNED:
@@ -61,7 +122,10 @@ class ScriptedModel:
         return template(facts)
 
     def parse_message(self, text: str, known_names: list[str]) -> ParsedMessage:
-        lowered = text.lower()
+        found, rest = _preferences(text.lower().replace("\u2019", "'"))
+        return self._parse(rest, known_names).model_copy(update=found)
+
+    def _parse(self, lowered: str, known_names: list[str]) -> ParsedMessage:
         time = re.search(r"(\d+)\s*min", lowered)
         max_time = int(time.group(1)) if time else None
 

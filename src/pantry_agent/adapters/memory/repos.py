@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import math
+import os
+import threading
 from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 
 from pantry_agent.adapters.memory import sample_metro as data
 from pantry_agent.adapters.memory.events import MemoryEventLog
@@ -206,6 +210,33 @@ class MemoryProfiles:
 
     def delete(self, customer_ref):
         self.profiles.pop(customer_ref, None)
+
+
+class FileProfiles(MemoryProfiles):
+    """Keeps preferences across restarts of the local server."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__()
+        self._path, self._mutex = path, threading.RLock()
+        if path.exists():
+            rows = json.loads(path.read_text())
+            self.profiles = {k: UserProfile.model_validate(v) for k, v in rows.items()}
+
+    def save(self, customer_ref, profile):
+        with self._mutex:
+            super().save(customer_ref, profile)
+            self._write()
+
+    def delete(self, customer_ref):
+        with self._mutex:
+            super().delete(customer_ref)
+            self._write()
+
+    def _write(self):
+        temp = self._path.with_name(self._path.name + ".tmp")
+        rows = {k: v.model_dump(mode="json") for k, v in self.profiles.items()}
+        temp.write_text(json.dumps(rows, indent=1))
+        os.replace(temp, self._path)
 
 
 def sample_ports(review: ReviewQueue | None = None) -> Ports:

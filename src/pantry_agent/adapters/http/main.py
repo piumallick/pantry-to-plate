@@ -17,6 +17,7 @@ on stand-ins.
     PANTRY_RETENTION_DAYS      delete conversations untouched this long (default 30)
     PANTRY_REVIEW_FILE         local development only: recipe review queue file
     PANTRY_EVENTS_FILE         local development only: what customers did, for events_report
+    PANTRY_PROFILE_FILE        local development only: saved preferences (.profiles.json)
     PANTRY_SEARCH_INDEX        optional: AI Search index for recipes (catalog.schema.name)
 """
 
@@ -35,7 +36,12 @@ from pantry_agent.adapters.events_report import events_file
 from pantry_agent.adapters.http.app import create_app
 from pantry_agent.adapters.memory.events import FileEventLog
 from pantry_agent.adapters.memory.orders import MemoryOrderGateway
-from pantry_agent.adapters.memory.repos import MemoryAvailability, MemoryRecipes, sample_ports
+from pantry_agent.adapters.memory.repos import (
+    FileProfiles,
+    MemoryAvailability,
+    MemoryRecipes,
+    sample_ports,
+)
 from pantry_agent.adapters.memory.review import FileReviewQueue
 from pantry_agent.adapters.reported_stock import ReportedAvailability
 from pantry_agent.adapters.review_cli import queue_file
@@ -99,6 +105,8 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
         saver = InMemorySaver()
         review = FileReviewQueue(queue_file(env))
         events = FileEventLog(events_file(env))
+        if env.get("PANTRY_PROFILE_FILE"):
+            ports = replace(ports, profiles=FileProfiles(Path(env["PANTRY_PROFILE_FILE"])))
     ports = replace(
         ports,
         review=review,
@@ -144,6 +152,8 @@ def main() -> None:
     env = dict(os.environ)
     if dev and not env.get("PANTRY_MAPS_KEY"):
         env["PANTRY_MAPS_KEY"] = maps_key_from_file(Path(".env"))
+    if dev:
+        env.setdefault("PANTRY_PROFILE_FILE", ".profiles.json")
     # Development listens on this machine only.
     app = build_app(env)
     web = Path(__file__).resolve().parents[4] / "web"  # present in a source checkout

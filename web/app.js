@@ -244,6 +244,7 @@ async function turn(path, body, summary = "") {
       if (event.type === "progress") waiting.lastChild.textContent = event.text;
       else if (event.type === "a2ui") result.messages.push(event.message);
       else if (event.type === "text") result.text = event.text;
+      else if (event.type === "note") result.note = event.text;
       else if (event.type === "error") throw new Error(event.text);
       else if (event.type === "done") finished = true;
     }
@@ -262,7 +263,7 @@ async function turn(path, body, summary = "") {
   return result;
 }
 
-function show({ messages, text }, summary) {
+function show({ messages, text, note }, summary) {
   // Only say "confirmed" if it was: a changed cart or a refusal comes back instead.
   if (summary === "Order confirmed" && !/^Order .+ placed/.test(text)) summary = "";
   const updates = [];
@@ -274,6 +275,8 @@ function show({ messages, text }, summary) {
     } else if (message.createSurface) created = message.createSurface;
     else if ((message.updateDataModel ?? message.updateComponents)?.surfaceId === latest?.id) updates.push(message);
   }
+  // With no new screen the text is shown, and it already includes the note.
+  if (note && (created || updates.length)) add(bubble("agent", note));
   try {
     if (created) {
       const drawn = renderSurface(created, press);
