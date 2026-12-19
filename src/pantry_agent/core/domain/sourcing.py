@@ -37,6 +37,7 @@ class Product(BaseModel):
     name: str
     pack: Quantity
     allergens: frozenset[Allergen] = frozenset()
+    store_brand: bool = False
 
 
 class Offer(BaseModel):

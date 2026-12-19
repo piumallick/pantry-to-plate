@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from pantry_agent.adapters.memory.sample_steps import STEPS
 from pantry_agent.core.domain.ingredients import Allergen, Ingredient
 from pantry_agent.core.domain.quantities import Quantity, Unit
 from pantry_agent.core.domain.recipes import Recipe, RecipeIngredient
@@ -116,6 +117,27 @@ INGREDIENTS = [
     _ing("curry_powder", "curry powder", density_g_per_ml=0.5),
 ]
 
+_MEAT = {"chicken_thigh", "shrimp", "ground_beef"}
+_ANIMAL = {"yogurt", "egg", "milk", "butter", "cheese", "parmesan", "cream", "paneer", "honey"}
+# Days each usually keeps once home.
+_SHELF_LIFE = {
+    "shrimp": 2, "chicken_thigh": 3, "ground_beef": 3, "spinach": 5, "banana": 5, "bread": 5,
+    "pineapple": 5, "mushroom": 6, "broccoli": 6, "lettuce": 6, "cucumber": 7, "tomato": 7,
+    "tofu": 7, "milk": 7, "bell_pepper": 8, "paneer": 10, "cream": 10, "yogurt": 14,
+    "tortilla": 14, "lemon": 21, "lime": 21, "carrot": 21, "ginger": 21, "egg": 28, "onion": 30,
+    "shallot": 30, "potato": 30, "cheese": 30, "garlic": 60,
+}  # fmt: skip
+
+
+def _facts(ingredient: Ingredient) -> Ingredient:
+    key = ingredient.id.removeprefix("ing:")
+    origin = "meat" if key in _MEAT else "animal" if key in _ANIMAL else ""
+    extra = {"origin": origin, "shelf_life_days": _SHELF_LIFE.get(key)}
+    return ingredient.model_copy(update=extra)
+
+
+INGREDIENTS = [_facts(i) for i in INGREDIENTS]
+
 # sku, ingredient, name, pack, base price
 _PRODUCTS = [
     ("chicken-2lb", "chicken_thigh", "Chicken thighs 2 lb", _q(2, Unit.LB), "7.49"),
@@ -176,7 +198,28 @@ PRODUCTS = [
     Product(sku=sku, ingredient_id=f"ing:{key}", name=name, pack=pack)
     for sku, key, name, pack, _ in _PRODUCTS
 ]
-BASE_PRICES = {row[0]: Decimal(row[4]) for row in _PRODUCTS}
+# The retailer's own label: same thing, usually cheaper.
+_OWN_BRAND = [
+    ("own-rice-2lb", "rice", "Long grain rice 2 lb", _q(2, Unit.LB), "2.49"),
+    ("own-spaghetti-1lb", "spaghetti", "Spaghetti 1 lb", _q(1, Unit.LB), "1.29"),
+    ("own-milk-half-gal", "milk", "Milk, half gallon", _q(1.9, Unit.L), "2.19"),
+    ("own-eggs-12", "egg", "Large eggs, dozen", _q(12, Unit.EACH), "2.59"),
+    ("own-chickpeas", "chickpeas", "Chickpeas 15 oz", _q(15, Unit.OZ), "0.89"),
+]
+PRODUCTS += [
+    Product(sku=sku, ingredient_id=f"ing:{key}", name=name, pack=pack, store_brand=True)
+    for sku, key, name, pack, _ in _OWN_BRAND
+]
+BASE_PRICES = {row[0]: Decimal(row[4]) for row in [*_PRODUCTS, *_OWN_BRAND]}
+
+# Offers running now: (store, sku) -> share of the usual price charged.
+DEALS = {
+    ("elm", "butter-1lb"): "0.80",
+    ("elm", "paneer-std"): "0.75",
+    ("north", "broccoli-std"): "0.70",
+    ("north", "spaghetti-1lb"): "0.60",
+    ("oak", "paneer-std"): "0.80",
+}
 
 SUBSTITUTIONS = [
     Substitution(ingredient_id="ing:onion", substitute_id="ing:shallot", quality=0.8, ratio=3),
@@ -187,7 +230,13 @@ SUBSTITUTIONS = [
 
 
 def _recipe(
-    key: str, title: str, minutes: int, *lines, side: bool = False, photo: bool = True
+    key: str,
+    title: str,
+    minutes: int,
+    *lines,
+    side: bool = False,
+    photo: bool = True,
+    dinner: bool = True,
 ) -> Recipe:
     ingredients = tuple(
         RecipeIngredient(ingredient_id=f"ing:{k}", quantity=qty, essential=essential)
@@ -201,6 +250,8 @@ def _recipe(
         ingredients=ingredients,
         is_side=side,
         image=f"images/{key}.jpg" if photo else None,
+        steps=STEPS[f"rcp:{key}"],
+        dinner=dinner,
     )
 
 
@@ -247,6 +298,7 @@ RECIPES = [
         ("baking_powder", _q(2, Unit.TSP), True),
         ("salt", None, True),
         photo=False,
+        dinner=False,
     ),
     _recipe(
         "cucumber_raita",
@@ -395,6 +447,7 @@ RECIPES = [
         ("milk", _q(0.5, Unit.CUP), True),
         ("butter", _q(2, Unit.TBSP), True),
         ("honey", _q(2, Unit.TBSP), False),
+        dinner=False,
     ),
     _recipe(
         "banana_oatmeal",
@@ -404,6 +457,7 @@ RECIPES = [
         ("milk", _q(3, Unit.CUP), True),
         ("banana", _q(2, Unit.EACH), True),
         ("honey", _q(2, Unit.TBSP), False),
+        dinner=False,
     ),
     _recipe(
         "garlic_bread",

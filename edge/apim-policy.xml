@@ -2,7 +2,8 @@
   Azure API Management policy for the agent API. NOT YET TRIED ON A REAL INSTANCE.
 
   Expose only these in APIM: POST /v1/conversations/{id}/messages, actions and photos,
-  DELETE /v1/customer and GET /v1/capabilities.
+  DELETE /v1/customer, GET /v1/capabilities, GET and PUT /v1/profile, and
+  POST /v1/feedback/not-found.
   Named values to create (mark the secrets as secret):
     pantry-openid-config   the retailer login's OpenID configuration URL
     pantry-audience        the audience its tokens carry

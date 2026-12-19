@@ -35,6 +35,12 @@ class Allergen(StrEnum):
     SESAME = "sesame"
 
 
+class Diet(StrEnum):
+    ANY = "any"
+    VEGETARIAN = "vegetarian"
+    VEGAN = "vegan"
+
+
 class Ingredient(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -48,9 +54,17 @@ class Ingredient(BaseModel):
     # Staples (salt, pepper, oil, water) are assumed to be on hand unless the
     # user says otherwise, so they never trigger a shopping trip by themselves.
     is_staple: bool = False
+    # "meat" (including fish), "animal" (dairy, eggs, honey) or "" for plants.
+    origin: str = ""
+    # How long it usually keeps once home; None for things that keep for ages.
+    shelf_life_days: int | None = Field(default=None, gt=0)
     # Facts needed for cross-dimension conversion (see quantities.convert).
     density_g_per_ml: float | None = Field(default=None, gt=0)
     grams_per_each: float | None = Field(default=None, gt=0)
+
+    def fits(self, diet: Diet) -> bool:
+        banned = {Diet.VEGETARIAN: {"meat"}, Diet.VEGAN: {"meat", "animal"}}.get(diet, set())
+        return self.origin not in banned
 
     def convert(
         self, quantity: Quantity, to: Unit, to_system: MeasurementSystem | None = None

@@ -30,6 +30,13 @@ tomato omelette and garlic butter rice.
   `PANTRY_MAPS_KEY` in `.env` it is an Azure Maps street map; without, a plain drawing
 - Recipes written by the model for dishes we lack, checked, labelled and queued for review
 - "Delete my data", conversation expiry (30 days)
+- Allergy, diet (vegetarian, vegan) and household size settings
+- Cooking steps for the sample recipes (written for four; AI-written dishes have none)
+- Meal plans: several dinners with one combined shop ("plan 3 dinners")
+- "Use it up first": food close to spoiling ranks its recipes higher, from estimated shelf lives
+- Offers and store brands, labelled in the store options (made-up)
+- "Not on shelf" reports, which lower that item's stock chance for 24 hours
+- Event tracking, without typed text or location
 
 ## Review AI-written recipes
 
@@ -38,6 +45,15 @@ tomato omelette and garlic butter rice.
 ```
 
 Then `approve "<key>"` or `reject "<key>"`.
+
+## See what customers do
+
+```bash
+.venv/bin/python -m pantry_agent.adapters.events_report --days 30
+```
+
+Shows the funnel from recipes shown to orders placed, popular recipes and reported
+out-of-stock items. Totals only.
 
 ## Tests
 

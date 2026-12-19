@@ -23,9 +23,11 @@ class ParsedItem(BaseModel):
 class ParsedMessage(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    intent: Literal["pantry", "saved", "history", "recipes", "other"]
+    intent: Literal["pantry", "saved", "history", "recipes", "week", "other"]
     items: tuple[ParsedItem, ...] = ()
     max_time_min: int | None = None
+    # How many dinners they want planned, for intent "week".
+    meals: int | None = Field(default=None, ge=1, le=7)
     # What they fancy, e.g. "something creamy"; empty if they didn't say.
     craving: str = Field(default="", max_length=200)
     # A particular dish they named ("pancakes"); empty for vague wishes.

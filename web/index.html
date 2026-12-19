@@ -17,6 +17,7 @@
     <div class="top-actions">
       <label class="field">Starting from <select id="location"></select></label>
       <button id="theme" class="ghost" type="button">Light / dark</button>
+      <button id="settings" class="ghost" type="button">Allergies &amp; diet</button>
       <button id="reset" class="ghost" type="button">New chat</button>
       <button id="erase" class="ghost" type="button">Delete my data</button>
     </div>
@@ -40,10 +41,40 @@
     </main>
     <aside id="panel" class="panel" aria-label="Your plan"></aside>
   </div>
+  <dialog id="preferences" aria-labelledby="preferences-title">
+    <form id="preferences-form" method="dialog">
+      <h2 id="preferences-title">Allergies &amp; diet</h2>
+      <fieldset class="ticks">
+        <legend>Never suggest food with</legend>
+        <label><input type="checkbox" name="avoid" value="milk"> Milk</label>
+        <label><input type="checkbox" name="avoid" value="egg"> Egg</label>
+        <label><input type="checkbox" name="avoid" value="fish"> Fish</label>
+        <label><input type="checkbox" name="avoid" value="shellfish"> Shellfish</label>
+        <label><input type="checkbox" name="avoid" value="tree_nut"> Tree nuts</label>
+        <label><input type="checkbox" name="avoid" value="peanut"> Peanuts</label>
+        <label><input type="checkbox" name="avoid" value="wheat"> Wheat</label>
+        <label><input type="checkbox" name="avoid" value="soy"> Soy</label>
+        <label><input type="checkbox" name="avoid" value="sesame"> Sesame</label>
+      </fieldset>
+      <label class="field">Diet
+        <select name="diet">
+          <option value="any">No restriction</option>
+          <option value="vegetarian">Vegetarian</option>
+          <option value="vegan">Vegan</option>
+        </select>
+      </label>
+      <label class="field">Cooking for <input name="household_size" type="number" min="1" max="12" placeholder="as written"> people</label>
+      <p class="meta">Always check product labels. Saving starts a new chat.</p>
+      <div class="dialog-actions">
+        <button value="no" formnovalidate>Cancel</button>
+        <button value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="confirm-erase" aria-labelledby="erase-title">
     <form method="dialog">
       <h2 id="erase-title">Delete your data?</h2>
-      <p>This deletes your saved pantry, your preferences <strong>including allergies</strong>, and your chats. It can't be undone. Orders you've placed stay with the store.</p>
+      <p>This deletes your saved pantry, your preferences <strong>including allergies</strong>, your chats and your activity history. It can't be undone. Orders you've placed stay with the store.</p>
       <div class="dialog-actions">
         <button value="no" autofocus>Keep my data</button>
         <button value="yes" class="danger">Delete everything</button>

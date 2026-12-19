@@ -57,19 +57,19 @@ def safe_substitutions(ports: Ports, customer_ref: str) -> list[Substitution]:
     return [
         s
         for s in ports.catalog.substitutions()
-        if is_safe_ingredient(s.substitute_id, profile.avoid, ontology)
+        if is_safe_ingredient(s.substitute_id, profile.avoid, ontology, profile.diet)
     ]
 
 
 def safe_sides(ports: Ports, customer_ref: str, recipe_id: str | None) -> list[Recipe]:
     """Sides paired with the recipe; every catalog side if there is no recipe_id."""
-    avoid = ports.profiles.get(customer_ref).avoid
+    profile = ports.profiles.get(customer_ref)
     ontology = ports.catalog.ontology()
     if recipe_id is None:  # an AI-written main has no pairings
         sides = [r for r in ports.recipes.all() if r.is_side]
     else:
         sides = ports.recipes.sides(recipe_id)
-    return [r for r in sides if is_safe(r, avoid, ontology)]
+    return [r for r in sides if is_safe(r, profile.avoid, ontology, profile.diet)]
 
 
 def search_recipes(ports: Ports, craving: str) -> Sequence[str] | None:
@@ -98,6 +98,7 @@ def suggest_recipes(
     max_time_min: int | None = None,
     only: Collection[str] | None = None,
     recipes: Sequence[Recipe] | None = None,
+    limit: int = 5,
 ) -> list[RecipeMatch]:
     """only: limit to these recipe ids. Ids we don't hold are ignored."""
     profile = ports.profiles.get(customer_ref)
@@ -113,6 +114,8 @@ def suggest_recipes(
         max_time_min=max_time_min,
         servings=profile.household_size,
         out_of=profile.out_of,
+        diet=profile.diet,
+        limit=limit,
     )
 
 
@@ -143,7 +146,7 @@ def check_gap(
     held = {r.id: r for r in extra}
     recipes = [held.get(r) or ports.recipes.get(r) for r in recipe_ids]
     for recipe in recipes:
-        if not is_safe(recipe, profile.avoid, ontology):
+        if not is_safe(recipe, profile.avoid, ontology, profile.diet):
             raise UnsafeRecipeError(recipe.id)
 
     gap = analyze_gap(
@@ -190,7 +193,7 @@ def plan_shopping(
     products = [
         p
         for p in ports.catalog.products()
-        if is_safe_ingredient(p.ingredient_id, profile.avoid, ontology)
+        if is_safe_ingredient(p.ingredient_id, profile.avoid, ontology, profile.diet)
     ]
     stores = ports.stores.nearby(origin, NEAREST_STORES)
 

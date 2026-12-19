@@ -13,6 +13,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from datetime import datetime
 
 import psycopg
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -23,6 +24,7 @@ from psycopg_pool import ConnectionPool
 from pantry_agent.core.domain.pantry import PantryItem
 from pantry_agent.core.domain.quantities import Quantity
 from pantry_agent.core.domain.recipes import Recipe
+from pantry_agent.core.events import Event
 from pantry_agent.core.ports import UserProfile
 from pantry_agent.core.review import ReviewItem, Status
 
@@ -44,6 +46,17 @@ CREATE TABLE IF NOT EXISTS {SCHEMA}.pantry_item (
     updated_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS pantry_item_customer ON {SCHEMA}.pantry_item (customer_ref);
+
+ALTER TABLE {SCHEMA}.pantry_item ADD COLUMN IF NOT EXISTS added_on date;
+
+CREATE TABLE IF NOT EXISTS {SCHEMA}.event (
+    at           timestamptz NOT NULL DEFAULT now(),
+    customer_ref text NOT NULL,
+    name         text NOT NULL,
+    data         jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS event_name_at ON {SCHEMA}.event (name, at);
+CREATE INDEX IF NOT EXISTS event_customer ON {SCHEMA}.event (customer_ref);
 
 CREATE TABLE IF NOT EXISTS {SCHEMA}.customer_profile (
     customer_ref text PRIMARY KEY,
@@ -145,6 +158,7 @@ class LakebasePantry:
                 else Quantity(amount=r["amount"], unit=r["unit"], system=r["system"]),
                 source=r["source"],
                 confidence=r["confidence"],
+                added_on=r["added_on"],
             )
             for r in rows
         ]
@@ -157,7 +171,8 @@ class LakebasePantry:
                 q = item.quantity
                 conn.execute(
                     "INSERT INTO pantry_item (customer_ref, ingredient_id, amount, unit,"
-                    " system, source, confidence) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    " system, source, confidence, added_on)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         customer_ref,
                         item.ingredient_id,
@@ -166,6 +181,7 @@ class LakebasePantry:
                         q.system.value if q else None,
                         item.source.value,
                         item.confidence,
+                        item.added_on,
                     ),
                 )
 
@@ -284,6 +300,32 @@ class LakebaseTurnLock:
                 log.exception("Could not renew a turn lock")
 
 
+class LakebaseEventLog:
+    def __init__(self, pool: ConnectionPool) -> None:
+        self._pool = pool
+
+    def record(self, customer_ref: str, name: str, data: dict) -> None:
+        with self._pool.connection() as conn:
+            conn.execute(
+                f"INSERT INTO {SCHEMA}.event (customer_ref, name, data) VALUES (%s, %s, %s)",
+                (customer_ref, name, Jsonb(data)),
+            )
+
+    def events(self, name: str | None = None, since: datetime | None = None) -> list[Event]:
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                f"SELECT at, customer_ref, name, data FROM {SCHEMA}.event"
+                " WHERE (%(name)s::text IS NULL OR name = %(name)s)"
+                " AND (%(since)s::timestamptz IS NULL OR at >= %(since)s) ORDER BY at",
+                {"name": name, "since": since},
+            ).fetchall()
+        return [Event.model_validate(row) for row in rows]
+
+    def forget(self, customer_ref: str) -> None:
+        with self._pool.connection() as conn:
+            conn.execute(f"DELETE FROM {SCHEMA}.event WHERE customer_ref = %s", (customer_ref,))
+
+
 class LakebaseReviewQueue:
     def __init__(self, pool: ConnectionPool) -> None:
         self._pool = pool
@@ -341,6 +383,7 @@ def purge(pool: ConnectionPool, days: int) -> int:
         # Confirmations expire after minutes, so day-old records guard nothing.
         conn.execute("DELETE FROM used_confirmation WHERE used_at < now() - interval '1 day'")
         conn.execute("DELETE FROM turn_lock WHERE expires_at < now()")
+        conn.execute("DELETE FROM event WHERE at < now() - interval '1 year'")
     return deleted
 
 

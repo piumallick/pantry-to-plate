@@ -15,15 +15,17 @@ from pantry_agent.core.model import ChatClient, DraftRecipe, ModelError, ParsedM
 MAX_MESSAGE_CHARS = 2000
 
 PARSE_PROMPT = """You turn a kitchen app user's message into JSON. Reply with JSON only:
-{{"intent": "pantry" | "saved" | "history" | "recipes" | "other",
+{{"intent": "pantry" | "saved" | "history" | "recipes" | "week" | "other",
   "items": [{{"name": str, "amount": number or null, "unit": str}}],
   "max_time_min": integer or null,
   "craving": str,
-  "dish": str}}
+  "dish": str,
+  "meals": integer 1-7 or null}}
 
 intent: "pantry" if they say what they have, "saved" if they want to see or change their
 saved pantry list, "history" if they want to add things from past purchases,
-"recipes" if they ask what to cook, otherwise "other".
+"recipes" if they ask what to cook, "week" if they want several dinners or a week planned
+(meals: how many, or null), otherwise "other".
 items: only things they say they HAVE (not things they lack or want to buy).
 unit: one of g, kg, oz, lb, ml, l, tsp, tbsp, cup, each, or "" if none was given.
 name: if it matches a known ingredient, copy that name exactly; otherwise keep the

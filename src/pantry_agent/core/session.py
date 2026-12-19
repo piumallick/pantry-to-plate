@@ -13,9 +13,17 @@ from typing import Any, Literal
 from langgraph.types import Command
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from pantry_agent.core.domain.ingredients import Allergen, Diet
+from pantry_agent.core.events import NOT_FOUND
 from pantry_agent.core.images import strip_jpeg_metadata
 from pantry_agent.core.model import ModelClient, ModelError
-from pantry_agent.core.ports import ConversationIndex, GeoPoint, Ports, TurnLock
+from pantry_agent.core.ports import (
+    ConversationIndex,
+    GeoPoint,
+    Ports,
+    TurnLock,
+    UserProfile,
+)
 from pantry_agent.core.ui.composers import ALL_CATALOGS, fallback_text, transition
 from pantry_agent.core.ui.maps import MapDrawer, schematic
 
@@ -99,7 +107,15 @@ def _pantry_row(row: dict) -> dict:
 
 
 # Nothing is waiting for an answer, so whatever was being cooked is finished with.
-_FRESH = {"recipe_id": None, "side_ids": [], "swapped": [], "confirmed": [], "denied": []}
+_FRESH = {
+    "recipe_id": None,
+    "meal_ids": [],
+    "meals_wanted": None,
+    "side_ids": [],
+    "swapped": [],
+    "confirmed": [],
+    "denied": [],
+}
 
 # (screen, button) -> the answer the graph expects. Anything else is ignored.
 _ANSWERS = {
@@ -110,6 +126,7 @@ _ANSWERS = {
         else None
     },
     ("RecipeCardList", "pick_recipe"): lambda c: {"recipe_id": c.get("recipe_id")},
+    ("MealPlan", "plan_meals"): lambda c: {"meal_ids": _ticked(c, "meals", "chosen", "id")},
     ("SidesCarousel", "choose_sides"): lambda c: {"side_ids": _ticked(c, "sides", "chosen", "id")},
     ("SidesCarousel", "skip_sides"): lambda c: {"side_ids": []},
     ("ItemCheck", "check_items"): lambda c: {
@@ -129,6 +146,7 @@ _ANSWERS = {
 # Shown after a step finishes, to say what happens next.
 _PROGRESS = {
     "confirm_pantry": "Looking for recipes...",
+    "pick_meals": "Adding up your ingredients...",
     "check_items": "Comparing nearby stores...",
     "choose_plan": "Preparing your choice...",
 }
@@ -240,6 +258,32 @@ class AgentSession:
                 self._conversations.forget(thread_id)
             self._ports.pantry.save(customer_ref, [])
             self._ports.profiles.delete(customer_ref)
+            if self._ports.events:
+                self._ports.events.forget(customer_ref)
+
+    def get_profile(self, customer_ref: str) -> UserProfile:
+        return self._ports.profiles.get(customer_ref)
+
+    def save_profile(
+        self,
+        customer_ref: str,
+        avoid: Collection[Allergen],
+        diet: Diet,
+        household_size: int | None,
+    ) -> UserProfile:
+        """Changes only what the customer can set; the rest of their profile stays."""
+        changes = {"avoid": frozenset(avoid), "diet": diet, "household_size": household_size}
+        profile = self.get_profile(customer_ref).model_copy(update=changes)
+        self._ports.profiles.save(customer_ref, profile)
+        return profile
+
+    def report_not_found(self, customer_ref: str, store_id: str, sku: str) -> bool:
+        """False if we sell no such product. Stock estimates and staff reports use these."""
+        if sku not in {p.sku for p in self._ports.catalog.products()}:
+            return False
+        if self._ports.events:
+            self._ports.events.record(customer_ref, NOT_FOUND, {"store_id": store_id, "sku": sku})
+        return True
 
     def _one_at_a_time(self, thread_id: str, start: Callable[[], Iterator[dict]]) -> Iterator[dict]:
         with self._lock.hold(thread_id) as free:

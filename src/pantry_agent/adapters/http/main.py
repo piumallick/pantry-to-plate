@@ -16,6 +16,7 @@ on stand-ins.
     PANTRY_MODEL_VISION        optional: model for photos (default: the reasoning model)
     PANTRY_RETENTION_DAYS      delete conversations untouched this long (default 30)
     PANTRY_REVIEW_FILE         local development only: recipe review queue file
+    PANTRY_EVENTS_FILE         local development only: what customers did, for events_report
     PANTRY_SEARCH_INDEX        optional: AI Search index for recipes (catalog.schema.name)
 """
 
@@ -30,10 +31,13 @@ from fastapi import FastAPI
 
 from pantry_agent.adapters.azure.maps import AzureMapsTravel
 from pantry_agent.adapters.azure.static_map import AzureStaticMap
+from pantry_agent.adapters.events_report import events_file
 from pantry_agent.adapters.http.app import create_app
+from pantry_agent.adapters.memory.events import FileEventLog
 from pantry_agent.adapters.memory.orders import MemoryOrderGateway
-from pantry_agent.adapters.memory.repos import MemoryRecipes, sample_ports
+from pantry_agent.adapters.memory.repos import MemoryAvailability, MemoryRecipes, sample_ports
 from pantry_agent.adapters.memory.review import FileReviewQueue
+from pantry_agent.adapters.reported_stock import ReportedAvailability
 from pantry_agent.adapters.review_cli import queue_file
 from pantry_agent.core.graph import Deps, build_graph
 from pantry_agent.core.orders import Confirmations
@@ -88,12 +92,20 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
         lakebase.start_purging(pool, int(env.get("PANTRY_RETENTION_DAYS") or 30))
         saver = lakebase.checkpointer(pool)
         review = lakebase.LakebaseReviewQueue(pool)
+        events = lakebase.LakebaseEventLog(pool)
     else:
         from langgraph.checkpoint.memory import InMemorySaver
 
         saver = InMemorySaver()
         review = FileReviewQueue(queue_file(env))
-    ports = replace(ports, review=review, recipes=ReviewedRecipes(MemoryRecipes(), review))
+        events = FileEventLog(events_file(env))
+    ports = replace(
+        ports,
+        review=review,
+        recipes=ReviewedRecipes(MemoryRecipes(), review),
+        events=events,
+        availability=ReportedAvailability(MemoryAvailability(), events),
+    )
 
     if env.get("PANTRY_GATEWAY_URL") or not dev:
         from pantry_agent.adapters.gateway.client import GatewayChat

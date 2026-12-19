@@ -38,3 +38,7 @@ class Recipe(BaseModel):
     is_side: bool = False
     # Where to fetch a picture: a path the web app serves, or the retailer's own URL.
     image: str | None = None
+    # How to cook it. Empty when we only know the ingredients.
+    steps: tuple[str, ...] = ()
+    # False for breakfasts and desserts, which a dinner plan leaves out.
+    dinner: bool = True

@@ -158,6 +158,20 @@ def _image(component_id: str) -> dict:
     )
 
 
+def _method(steps: list[str]) -> list[dict]:
+    if not steps:
+        return [{"text": "No method yet: only the ingredients were written."}]
+    numbered = [{"text": f"{n}. {step}"} for n, step in enumerate(steps, 1)]
+    return [*numbered, {"text": "Written for 4 servings."}]
+
+
+def _status(row: dict) -> str:
+    text = f"{row['to_buy']} to buy" if row["to_buy"] else "You have everything"
+    if soon := row.get("use_first"):
+        text += f" · uses your {', '.join(soon)} before it spoils"
+    return text
+
+
 def _recipes(screen: dict, custom: bool):
     data = {
         "recipes": [
@@ -166,7 +180,8 @@ def _recipes(screen: dict, custom: bool):
                 "image": row.get("image") or PLACEHOLDER_IMAGE,
                 "badge": "AI-written" if row.get("source") == "generated" else "",
                 "time": f"{row['time_min']} min",
-                "status": (f"{row['to_buy']} to buy" if row["to_buy"] else "You have everything"),
+                "status": _status(row),
+                "method": _method(row.get("steps", [])),
                 "ingredients_text": "\n".join(f"• {i}" for i in row.get("ingredients", [])),
             }
             for row in screen["recipes"]
@@ -185,6 +200,7 @@ def _recipes(screen: dict, custom: bool):
                 "recipeTime",
                 "recipeStatus",
                 "recipeIngredients",
+                "recipeMethod",
                 "cook",
             ],
         ),
@@ -194,6 +210,10 @@ def _recipes(screen: dict, custom: bool):
         _text("recipeTime", _bind("time"), variant="caption"),
         _text("recipeStatus", _bind("status"), variant="caption"),
         _text("recipeIngredients", _bind("ingredients_text"), variant="caption"),
+        _c("recipeMethod", "Modal", trigger="methodLabel", content="methodList"),
+        _text("methodLabel", "How to make it"),
+        _c("methodList", "List", children=_each("methodStep", "method")),
+        _text("methodStep", _bind("text")),
         *_button("cook", "Cook this", "pick_recipe", {"recipe_id": _bind("id")}),
     ]
     title, craving = "What would you like to cook?", screen.get("craving", "")
@@ -239,6 +259,28 @@ def _sides(screen: dict, custom: bool):
         _button("skip", "No thanks", "skip_sides", {}, variant="borderless"),
     ]
     return "Something on the side?", body, ["sides"], buttons, data
+
+
+def _meal_plan(screen: dict, custom: bool):
+    data = {
+        "meals": [
+            row
+            | {
+                "chosen": number < screen["count"],  # the best fits start ticked
+                "detail": f"{row['time_min']} min · {_status(row)}",
+            }
+            for number, row in enumerate(screen["meals"])
+        ]
+    }
+    body = [
+        _c("meals", "List", children=_each("mealCard", "/meals")),
+        _c("mealCard", "Card", child="mealBody"),
+        _c("mealBody", "Column", children=["mealPick", "mealDetail"]),
+        _c("mealPick", "CheckBox", label=_bind("title"), value=_bind("chosen")),
+        _text("mealDetail", _bind("detail"), variant="caption"),
+    ]
+    buttons = [_button("ok", "Shop for these", "plan_meals", {"meals": _bind("/meals")})]
+    return "Your dinners. Tick the ones you want.", body, ["meals"], buttons, data
 
 
 _HAVE_QUESTION = "Which of these do you already have at home? Tick what you have enough of."
@@ -293,6 +335,8 @@ def _plan(option: dict) -> dict:
         {
             "text": f"{i['packs']} × {i['name']} · {_money(i['unit_price'])} · {i['store_name']}"
             + (f" (instead of {i['instead_of']})" if i["instead_of"] else "")
+            + (" · store brand" if i.get("store_brand") else "")
+            + (f" · on offer, was {_money(i['was_price'])}" if i.get("was_price") else "")
         }
         for i in option["items"]
     ]
@@ -471,6 +515,7 @@ def _cart(screen: dict, custom: bool):
 _SCREENS: dict[str, Callable] = {
     "PantryConfirm": _pantry_confirm,
     "RecipeCardList": _recipes,
+    "MealPlan": _meal_plan,
     "SidesCarousel": _sides,
     "ItemCheck": _item_check,
     "PlanComparison": _plans,
@@ -558,7 +603,7 @@ def fallback_text(screen: dict) -> str:
     """For clients that can't draw A2UI, and for reading transcripts."""
     title, _, _, _, data = _SCREENS[screen["surface"]](screen, False)
     rows = []
-    for key in ("items", "swaps", "recipes", "sides", "options", "lines"):
+    for key in ("items", "swaps", "recipes", "meals", "sides", "options", "lines"):
         for row in data.get(key, []):
             name = row.get("title") or row.get("name") or ", ".join(row.get("labels", []))
             if key == "options":

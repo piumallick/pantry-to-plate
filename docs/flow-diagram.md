@@ -19,6 +19,8 @@ flowchart TD
     confirm_pantry -->|saved, no recipe chosen yet| suggest
     confirm_pantry -->|saved, recipe already chosen| check_items
 
+    suggest -->|meal plan| pick_meals(["pick_meals<br/>screen: MealPlan"])
+    pick_meals -->|one combined shop| check_items
     suggest -->|matches| pick_recipe(["pick_recipe<br/>screen: RecipeCardList"])
     suggest -->|nothing fits| END
 

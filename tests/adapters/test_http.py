@@ -141,3 +141,21 @@ def test_screens_are_sent_only_to_a_renderer_with_our_catalogs(client):
 
 def test_unreadable_capabilities_are_refused(client):
     assert say_with(client, "not json").status_code == 400
+
+
+def test_settings_are_saved_per_customer_and_checked(client):
+    wanted = {"avoid": ["peanut"], "diet": "vegan", "household_size": 2}
+    assert client.put("/api/v1/profile", json=wanted, headers=headers()).json() == wanted
+    assert client.get("/api/v1/profile", headers=headers()).json() == wanted
+    assert client.get("/api/v1/profile", headers=headers("other")).json()["avoid"] == []
+    for bad in ({**wanted, "avoid": ["kryptonite"]}, {**wanted, "household_size": 0}, {}):
+        assert client.put("/api/v1/profile", json=bad, headers=headers()).status_code == 422
+    assert client.get("/api/v1/profile").status_code == 401
+
+
+def test_a_missing_item_can_be_reported(client):
+    url = "/api/v1/feedback/not-found"
+    good = {"store_id": "elm", "sku": "tomato"}
+    assert client.post(url, json=good, headers=headers()).status_code == 204
+    assert client.post(url, json=good | {"sku": "nope"}, headers=headers()).status_code == 404
+    assert client.post(url, json=good).status_code == 401

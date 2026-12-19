@@ -56,7 +56,8 @@ set -a && source .env && set +a && .venv/bin/python -m pantry_agent.adapters.dat
 ```
 
 **Check:** prints "Tables are ready." The `pantry` schema holds `pantry_item`,
-`customer_profile`, `used_confirmation` and `checkpoint*` tables.
+`customer_profile`, `used_confirmation`, `event` and `checkpoint*` tables. Run it again after
+an upgrade: it adds new tables and columns.
 
 ## 3. Travel times (Azure Maps)
 
@@ -142,7 +143,8 @@ failed" warning. The package calls, the table property and the permissions are u
       your testers
 - [ ] Create the named values listed at the top of `edge/apim-policy.xml`
 - [ ] Add an API with the three POST operations `messages`, `actions` and `photos`
-      under `/v1/conversations/{id}/`, plus `DELETE /v1/customer` and `GET /v1/capabilities`;
+      under `/v1/conversations/{id}/`, plus `DELETE /v1/customer`, `GET /v1/capabilities`, `GET` and `PUT /v1/profile`, and
+      `POST /v1/feedback/not-found`;
       apply the policy
 - [ ] Keep request and response body logging off for this API
 
@@ -175,6 +177,10 @@ failed" warning. The package calls, the table property and the permissions are u
 
 - Sample catalog, stores, prices, stock and order system
 - No payment step
+- Cooking steps, shelf lives, diet facts and offers are sample content; have food safety and
+  allergen data reviewed before real customers see it
+- Event tracking has no opt-out or consent step, and events are kept for a year; agree both
+  with privacy
 - Conversations are deleted after 30 days (`PANTRY_RETENTION_DAYS`); agree the period with privacy
 - Secrets have no rotation plan
 - The web app is a prototype: it isn't hosted anywhere or embedded in the retailer's app

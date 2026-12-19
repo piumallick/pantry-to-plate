@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from decimal import Decimal
 
 from pantry_agent.core.domain.gap import GapLine
@@ -32,6 +33,8 @@ def recipe_card(match: RecipeMatch, ontology: Ontology) -> dict:
         "coverage": round(match.gap.coverage, 2),
         "to_buy": len(match.gap.to_buy),
         "source": match.recipe.source.value,
+        "steps": list(match.recipe.steps),
+        "use_first": [ontology[i].name for i in match.use_first],
     }
     if match.recipe.source is RecipeSource.GENERATED:
         # Shown so the user can judge what the model wrote.
@@ -63,7 +66,10 @@ def swap_row(ingredient_id: str, sub: Substitution, ontology: Ontology) -> dict:
 
 
 def plan_options(
-    shopping: ShoppingPlan, ontology: Ontology, store_names: dict[str, str]
+    shopping: ShoppingPlan,
+    ontology: Ontology,
+    store_names: dict[str, str],
+    regular: Mapping[tuple[str, str], Decimal] | None = None,
 ) -> list[dict]:
     options = []
     for number, option in enumerate(shopping.trips.options, start=1):
@@ -90,6 +96,10 @@ def plan_options(
                         "store_name": store_names[p.store_id],
                         "packs": p.choice.packs,
                         "unit_price": str(p.choice.offer.price),
+                        "store_brand": p.choice.product.store_brand,
+                        "was_price": str(was)
+                        if (was := (regular or {}).get((p.store_id, p.choice.product.sku)))
+                        else None,
                         "instead_of": ontology[p.ingredient_id].name
                         if p.choice.substitution
                         else None,
@@ -108,7 +118,8 @@ def trip_summary(option: dict) -> str:
     lines = [f"{where}, about {option['travel_min']} min of travel{guess}."]
     for item in option["items"]:
         swap = f" (instead of {item['instead_of']})" if item["instead_of"] else ""
-        lines.append(f"- {item['packs']} x {item['name']} at {item['store_name']}{swap}")
+        own = " (store brand)" if item.get("store_brand") else ""
+        lines.append(f"- {item['packs']} x {item['name']}{own} at {item['store_name']}{swap}")
     return "\n".join(lines)
 
 

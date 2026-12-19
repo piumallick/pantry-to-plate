@@ -17,11 +17,12 @@ const config = {
 
 const STEPS = ["Pantry", "Recipe", "Sides", "Check", "Stores", "Order"];
 // Which step a screen belongs to, by a list component it contains.
-const STEP_OF = { pantry: 0, recipes: 1, sides: 2, items: 3, options: 4, lines: 5 };
+const STEP_OF = { pantry: 0, recipes: 1, meals: 1, sides: 2, items: 3, options: 4, lines: 5 };
 const CHIPS = [
   "I have 2 lb chicken thighs, some rice and garlic",
   "What can I cook in 30 minutes?",
   "Cook something with rice",
+  "Plan my dinners for the week",
   "Add from my recent purchases",
   "Show my saved pantry",
 ];
@@ -32,7 +33,7 @@ let thread, plan, busy = false, latest = null;
 function reset() {
   if (busy) return;
   thread = crypto.randomUUID();
-  plan = { pantry: [], recipe: null, sides: [], option: null, order: null };
+  plan = { pantry: [], recipe: null, sides: [], methods: [], option: null, order: null };
   latest = null;
   $("log").replaceChildren(bubble("agent", "Hi! Tell me what's in your kitchen, send a photo, or ask what to cook."));
   steps(-1);
@@ -69,15 +70,52 @@ function route(option) {
     stops.map((stop) => h("li", { class: stop === "Home" || stop === "Your door" ? "home" : "" }, stop)));
 }
 
+function method({ title, steps }) {
+  return h("details", {}, h("summary", {}, `How to make ${title}`),
+    steps.length ? h("ol", {}, steps.map((s) => h("li", {}, s))) : h("p", { class: "meta" }, "No method yet."),
+    steps.length > 0 && h("p", { class: "meta" }, "Written for 4 servings."));
+}
+
+// Lets a shopper say an item wasn't on the shelf, so the store can restock and we guess better.
+function shelf(option) {
+  return h("details", {}, h("summary", {}, "Couldn't find something?"),
+    h("ul", { class: "shelf" }, option.items.map((item) => {
+      const button = h("button", { type: "button", onclick: async () => {
+        button.disabled = true;
+        const ok = await api("feedback/not-found", "POST", { store_id: item.store_id, sku: item.sku });
+        button.textContent = ok ? "Reported, thanks" : "Try again";
+        button.disabled = Boolean(ok);
+      } }, "Not on shelf");
+      return h("li", {}, h("span", {}, `${item.name} · ${item.store_name}`), button);
+    })));
+}
+
+// Calls outside the conversation. Returns the response, or null if it failed.
+async function api(path, method = "GET", body) {
+  try {
+    const token = await config.getToken();
+    const response = await fetch(`${config.apiBase}/${path}`, {
+      method,
+      headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
+      body: body && JSON.stringify(body),
+    });
+    return response.ok ? response : null;
+  } catch {
+    return null;
+  }
+}
+
 function panel() {
   const section = (title, body) => h("section", {}, h("h3", {}, title), body);
   const parts = [
     plan.pantry.length > 0 && section("In your kitchen", h("ul", { class: "tags" }, plan.pantry.map((p) => h("li", {}, p)))),
     plan.recipe && section("Cooking", h("div", {},
       plan.image && h("img", { class: "art", src: plan.image, alt: "" }),
-      h("p", {}, [plan.recipe, ...plan.sides].join(" + ")))),
+      h("p", {}, [plan.recipe, ...plan.sides].join(" + ")),
+      plan.methods.map(method))),
     plan.option && section(plan.option.fulfillment === "in_store" ? "Your trip" : "Your order", h("div", {},
       route(plan.option),
+      plan.option.fulfillment === "in_store" && shelf(plan.option),
       plan.option.map_url && h("img", { class: "art", src: plan.option.map_url, alt: "Map of your route" }))),
     plan.order && section("Confirmed", h("p", { class: "good" }, plan.order)),
   ].filter(Boolean);
@@ -99,10 +137,18 @@ function remember(action, data, reply) {
     const added = action.context.items.filter((i) => i.include).map((i) => i.name);
     plan.pantry = data.mode === "saved" ? added : [...new Set([...plan.pantry, ...added])];
   } else if (action.name === "pick_recipe") {
-    const chosen = data.recipes.find((r) => r.id === action.context.recipe_id);
-    plan = { ...plan, recipe: chosen?.title, image: chosen?.image, sides: [], option: null, order: null };
+    const found = data.recipes.find((r) => r.id === action.context.recipe_id);
+    const chosen = found && { ...found, method_steps: found.steps ?? [] };
+    const methods = chosen ? [{ title: chosen.title, steps: chosen.method_steps }] : [];
+    plan = { ...plan, recipe: chosen?.title, image: chosen?.image, sides: [], methods, option: null, order: null };
+  } else if (action.name === "plan_meals") {
+    const chosen = action.context.meals.filter((m) => m.chosen);
+    const methods = chosen.map((m) => ({ title: m.title, steps: m.steps }));
+    plan = { ...plan, recipe: chosen.map((m) => m.title).join(", "), image: null, sides: [], methods, option: null, order: null };
   } else if (action.name === "choose_sides") {
-    plan.sides = action.context.sides.filter((s) => s.chosen).map((s) => s.title);
+    const chosen = action.context.sides.filter((s) => s.chosen);
+    plan.sides = chosen.map((s) => s.title);
+    plan.methods = [...plan.methods, ...chosen.map((s) => ({ title: s.title, steps: s.steps }))];
   } else if (action.name === "choose_plan") {
     plan.option = data.options.find((o) => o.id === action.context.option_id);
   } else if (action.name === "confirm_order" && /^Order .+ placed/.test(reply)) {
@@ -121,6 +167,10 @@ function summarize({ name, context }, data) {
   if (name === "choose_sides" || name === "skip_sides") {
     const sides = (context.sides ?? []).filter((s) => s.chosen).map((s) => s.title);
     return sides.length ? `On the side: ${sides.join(", ")}` : "No side dish";
+  }
+  if (name === "plan_meals") {
+    const count = context.meals.filter((m) => m.chosen).length;
+    return `Planning ${count} dinner${count === 1 ? "" : "s"}`;
   }
   if (name === "check_items") return "Ingredients checked";
   if (name === "choose_plan") {
@@ -361,6 +411,31 @@ $("confirm-erase").addEventListener("close", async () => {
   } else {
     add(bubble("agent error", "I couldn't delete your data. Please try again in a moment."));
   }
+});
+$("settings").addEventListener("click", async () => {
+  if (busy) return;
+  const response = await api("profile");
+  // Never show an empty form for settings we couldn't read: saving it would erase allergies.
+  if (!response) return add(bubble("agent error", "I couldn't load your settings. Please try again."));
+  const current = await response.json();
+  const form = $("preferences-form").elements;
+  for (const box of form.avoid) box.checked = current.avoid.includes(box.value);
+  form.diet.value = current.diet;
+  form.household_size.value = current.household_size ?? "";
+  $("preferences").returnValue = "no";  // Escape changes nothing
+  $("preferences").showModal();
+});
+$("preferences").addEventListener("close", async () => {
+  if ($("preferences").returnValue !== "save") return;
+  const form = $("preferences-form").elements;
+  const saved = await api("profile", "PUT", {
+    avoid: [...form.avoid].filter((box) => box.checked).map((box) => box.value),
+    diet: form.diet.value,
+    household_size: Number(form.household_size.value) || null,
+  });
+  if (!saved) return add(bubble("agent error", "Your settings were NOT saved. Please try again."));
+  reset();  // screens already shown were built with the old settings
+  add(bubble("agent", "Saved. I'll only suggest food that fits."));
 });
 $("theme").addEventListener("click", () => {
   const dark = getComputedStyle(document.documentElement).colorScheme === "dark";

@@ -8,6 +8,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import date
 
 import pytest
 
@@ -200,3 +201,17 @@ def test_review_queue(pool):
     assert queue.decide(key, Status.REJECTED)
     assert queue.submit(key, recipe, True) is Status.REJECTED
     assert not queue.decide("unknown", Status.APPROVED)
+
+
+def test_events_and_purchase_dates_are_stored(pool):
+    log, customer = lakebase.LakebaseEventLog(pool), someone()
+    log.record(customer, "recipe_picked", {"recipe": "rcp:x"})
+    mine = [e for e in log.events("recipe_picked") if e.customer_ref == customer]
+    assert mine[0].data == {"recipe": "rcp:x"}
+    log.forget(customer)
+    assert not [e for e in log.events() if e.customer_ref == customer]
+
+    repo = lakebase.LakebasePantry(pool)
+    item = PantryItem(ingredient_id="ing:rice", source=PantrySource.CHAT, added_on=date(2026, 1, 2))
+    repo.save(customer, [item])
+    assert repo.get(customer) == [item]

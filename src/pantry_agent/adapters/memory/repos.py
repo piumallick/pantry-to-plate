@@ -8,7 +8,9 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from pantry_agent.adapters.memory import sample_metro as data
+from pantry_agent.adapters.memory.events import MemoryEventLog
 from pantry_agent.adapters.memory.review import MemoryReviewQueue
+from pantry_agent.adapters.reported_stock import ReportedAvailability
 from pantry_agent.core.domain.optimizer import (
     HOME,
     EstimatedMinutes,
@@ -95,10 +97,22 @@ class MemoryPrices:
     def prices(self, store_ids, skus, channel: Channel):
         # Both channels are priced alike here (open question D10).
         return {
-            (store, sku): (data.BASE_PRICES[sku] * Decimal(data.PRICE_FACTOR[store])).quantize(
-                Decimal("0.01")
-            )
+            (store, sku): _price(store, sku, data.DEALS.get((store, sku), "1"))
             for store, sku in _carried(store_ids, skus)
+        }
+
+
+def _price(store: str, sku: str, share: str = "1") -> Decimal:
+    full = data.BASE_PRICES[sku] * Decimal(data.PRICE_FACTOR[store])
+    return (full * Decimal(share)).quantize(Decimal("0.01"))
+
+
+class MemoryDeals:
+    def regular_prices(self, store_ids, skus):
+        return {
+            (store, sku): _price(store, sku)
+            for store, sku in _carried(store_ids, skus)
+            if (store, sku) in data.DEALS
         }
 
 
@@ -174,6 +188,7 @@ class MemoryHistory:
     def recent(self, customer_ref):
         return [
             Purchase("ing:onion", None, 3),
+            Purchase("ing:spinach", None, 3),
             Purchase("ing:rice", Quantity(amount=2, unit=Unit.LB), 6),
             Purchase("ing:spaghetti", Quantity(amount=1, unit=Unit.LB), 12),
         ]
@@ -186,19 +201,25 @@ class MemoryProfiles:
     def get(self, customer_ref):
         return self.profiles.get(customer_ref, UserProfile())
 
+    def save(self, customer_ref, profile):
+        self.profiles[customer_ref] = profile
+
     def delete(self, customer_ref):
         self.profiles.pop(customer_ref, None)
 
 
 def sample_ports(review: ReviewQueue | None = None) -> Ports:
     review = review or MemoryReviewQueue()
+    events = MemoryEventLog()
     return Ports(
         catalog=MemoryCatalog(),
         recipes=ReviewedRecipes(MemoryRecipes(), review),
         review=review,
         stores=MemoryStores(),
         prices=MemoryPrices(),
-        availability=MemoryAvailability(),
+        availability=ReportedAvailability(MemoryAvailability(), events),
+        events=events,
+        deals=MemoryDeals(),
         travel=StraightLineTravel(),
         orders=MemoryOrderOptions(),
         pantry=MemoryPantry(),

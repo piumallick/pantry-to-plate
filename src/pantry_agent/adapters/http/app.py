@@ -4,6 +4,8 @@
     POST /api/v1/conversations/{id}/actions    an A2UI 1.0 client "action" message
     POST /api/v1/conversations/{id}/photos     {"image": base64 JPEG, "location": {...}}
     DELETE /api/v1/customer                    delete the customer's stored data
+    GET, PUT /api/v1/profile                   allergies, diet and household size
+    POST /api/v1/feedback/not-found            {"store_id", "sku"}: it wasn't on the shelf
     GET  /api/v1/capabilities                  A2UI agent capabilities
 
 A renderer says which catalogs it can draw in the A2UI-Renderer-Capabilities header
@@ -31,8 +33,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from pantry_agent.core.domain.ingredients import Allergen, Diet
 from pantry_agent.core.images import MAX_PHOTO_BYTES, BadPhotoError
-from pantry_agent.core.ports import GeoPoint
+from pantry_agent.core.ports import GeoPoint, UserProfile
 from pantry_agent.core.session import AgentSession, BusyError
 from pantry_agent.core.ui.composers import BASIC_CATALOG_ID, CATALOG_ID
 
@@ -87,6 +90,25 @@ class Message(BaseModel):
 class Photo(BaseModel):
     image: str = Field(min_length=4, max_length=MAX_PHOTO_BYTES * 4 // 3 + 4)  # base64 JPEG
     location: GeoPoint
+
+
+class Settings(BaseModel):
+    """What a customer may set about themselves. All of it is sent each time."""
+
+    avoid: list[Allergen]
+    diet: Diet
+    household_size: int | None = Field(ge=1, le=12)
+
+
+class NotFound(BaseModel):
+    store_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    sku: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _settings(profile: UserProfile) -> Settings:
+    return Settings(
+        avoid=sorted(profile.avoid), diet=profile.diet, household_size=profile.household_size
+    )
 
 
 def create_app(session: AgentSession, edge_key: str) -> FastAPI:
@@ -169,6 +191,19 @@ def create_app(session: AgentSession, edge_key: str) -> FastAPI:
             )
         except (binascii.Error, BadPhotoError):
             raise HTTPException(400, "send a JPEG photo under 4 MB") from None
+
+    @app.get("/api/v1/profile")
+    def profile(who: str = Depends(customer)) -> Settings:
+        return _settings(session.get_profile(who))
+
+    @app.put("/api/v1/profile")
+    def save_profile(body: Settings, who: str = Depends(customer)) -> Settings:
+        return _settings(session.save_profile(who, body.avoid, body.diet, body.household_size))
+
+    @app.post("/api/v1/feedback/not-found", status_code=204)
+    def not_found(body: NotFound, who: str = Depends(customer)) -> None:
+        if not session.report_not_found(who, body.store_id, body.sku):
+            raise HTTPException(404, "no such product")
 
     @app.delete("/api/v1/customer", status_code=204)
     def erase(who: str = Depends(customer)) -> None:

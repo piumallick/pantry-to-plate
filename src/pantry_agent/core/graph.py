@@ -3,6 +3,8 @@
     understand -> confirm_pantry -> suggest -> pick_recipe -> offer_sides
                -> check_items -> plan -> choose_plan -> draft_order -> confirm_order -> END
 
+A meal plan goes suggest -> pick_meals -> check_items, and shops for all of them at once.
+
 Nodes that need the user call interrupt(): the graph saves its state and stops.
 The next request resumes it with the user's answer.
 
@@ -18,7 +20,9 @@ Answers are either a button press ({"recipe_id": ...}) or typed text
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Any, TypedDict
 from uuid import uuid4
 
@@ -46,6 +50,7 @@ from pantry_agent.core.recipe_writer import dish_key, title_fits, write_recipe
 from pantry_agent.core.review import Status
 from pantry_agent.core.service import (
     NEAREST_STORES,
+    UnsafeRecipeError,
     check_gap,
     plan_shopping,
     safe_sides,
@@ -54,6 +59,10 @@ from pantry_agent.core.service import (
     suggest_recipes,
 )
 
+log = logging.getLogger(__name__)
+
+DEFAULT_MEALS = 5
+CHANGED = "Your diet or allergy settings no longer allow that recipe. Ask me for ideas again."
 HELP = 'Tell me what you have ("I have rice and garlic") or ask what you can cook.'
 
 
@@ -67,6 +76,8 @@ class State(TypedDict, total=False):
     max_time_min: int | None
     craving: str
     dish: str
+    meals_wanted: int | None  # set while planning several dinners
+    meal_ids: list[str]
     generated: dict | None
     takes_sides: bool
     photo_names: list[str]
@@ -115,6 +126,15 @@ def build_graph(deps: Deps, checkpointer: Any):
             for name in (i.name, *i.synonyms)
         }
 
+    def track(state: State, event: str, **data: Any) -> None:
+        """Call only after a node's interrupt(), or a resumed node records twice."""
+        if ports.events is None:
+            return
+        try:
+            ports.events.record(state["customer_ref"], event, data)
+        except Exception:  # counting must never break someone's dinner
+            log.exception("could not record %s", event)
+
     def typed(answer: Any) -> Command | None:
         """If the user typed something instead of pressing a button, go re-read it."""
         if isinstance(answer, dict) and "photo_names" in answer:
@@ -162,9 +182,12 @@ def build_graph(deps: Deps, checkpointer: Any):
                 return Command(goto=END, update={"reply": empty[parsed.intent]})
             update["pantry_mode"] = parsed.intent
             return Command(goto="confirm_pantry", update=update | _new_screen("pantry_screen"))
-        if parsed.intent == "recipes":
+        if parsed.intent in ("recipes", "week"):
             # A new request: forget the earlier choice and answers.
+            meals = (parsed.meals or DEFAULT_MEALS) if parsed.intent == "week" else None
             update |= {
+                "meals_wanted": meals,
+                "meal_ids": [],
                 "recipe_id": None,
                 "side_ids": [],
                 "swapped": [],
@@ -237,6 +260,14 @@ def build_graph(deps: Deps, checkpointer: Any):
                 mode, PantrySource.PHOTO if state.get("from_photo") else PantrySource.CHAT
             )
             saved = [_pantry_item(row, source) for row in answer["items"]]
+            bought = {}
+            if mode == "history" and ports.history:
+                for p in reversed(ports.history.recent(state["customer_ref"])):
+                    bought[p.ingredient_id] = date.today() - timedelta(days=p.days_ago)
+            saved = [
+                i.model_copy(update={"added_on": bought.get(i.ingredient_id, date.today())})
+                for i in saved
+            ]
         except (AttributeError, KeyError, TypeError, ValueError, ValidationError):
             return Command(goto="confirm_pantry")
         ontology = ports.catalog.ontology()
@@ -258,18 +289,27 @@ def build_graph(deps: Deps, checkpointer: Any):
                 old = before.get(item.ingredient_id)
                 # "I have rice" shouldn't erase the amount we already know.
                 if old and item.quantity is None:
-                    item = item.model_copy(update={"quantity": old.quantity})
+                    kept = {"quantity": old.quantity, "added_on": old.added_on}
+                    item = item.model_copy(update=kept)
                 merged[item.ingredient_id] = item
         ports.pantry.save(customer, list(merged.values()))
 
         # Already cooking something? Re-check it rather than starting over.
-        next_node = "check_items" if state.get("recipe_id") else "suggest"
+        cooking = state.get("recipe_id") or state.get("meal_ids")
+        next_node = "check_items" if cooking else "suggest"
         had = {i.ingredient_id for i in saved}
         denied = [d for d in state.get("denied", []) if d not in had]
         return Command(goto=next_node, update={"denied": denied})
 
     def suggest(state: State) -> Command:
         customer, limit = state["customer_ref"], state.get("max_time_min")
+        if state.get("meals_wanted"):
+            dinners = [r.id for r in ports.recipes.all() if r.dinner]
+            matches = suggest_recipes(ports, customer, max_time_min=limit, only=dinners, limit=8)
+            if not matches:
+                return Command(goto=END, update={"reply": "I don't have dinners that fit."})
+            cards = [views.recipe_card(m, ports.catalog.ontology()) for m in matches]
+            return Command(goto="pick_meals", update={"recipes": cards})
         found = search_recipes(ports, state.get("craving", ""))
         matches = suggest_recipes(ports, customer, max_time_min=limit, only=found)
         missed = found is not None and not matches
@@ -298,6 +338,7 @@ def build_graph(deps: Deps, checkpointer: Any):
                         matches, missed = safe, False
                         written, takes_sides = recipe.model_dump(mode="json"), sides_suit
         if not matches:
+            track(state, "no_recipe_fits")
             return Command(goto=END, update={"reply": "I don't have a recipe that fits."})
         cards = [views.recipe_card(m, ports.catalog.ontology()) for m in matches]
         update = {
@@ -306,7 +347,21 @@ def build_graph(deps: Deps, checkpointer: Any):
             "generated": written,
             "takes_sides": takes_sides,
         }
+        track(state, "recipes_shown", recipes=[c["id"] for c in cards])
         return Command(goto="pick_recipe", update=update)
+
+    def pick_meals(state: State) -> Command:
+        wanted = state.get("meals_wanted") or DEFAULT_MEALS
+        answer = interrupt({"surface": "MealPlan", "meals": state["recipes"], "count": wanted})
+        if (command := typed(answer)) is not None:
+            return command
+        ticked = _strings(answer, "meal_ids")
+        chosen = [card["id"] for card in state["recipes"] if card["id"] in ticked]
+        if not chosen:
+            return Command(goto="pick_meals")
+        track(state, "meals_planned", recipes=chosen)
+        update = {"meal_ids": chosen, "recipe_id": None, "side_ids": [], "swapped": []}
+        return Command(goto="check_items", update=update)
 
     def pick_recipe(state: State) -> Command:
         answer = interrupt(
@@ -322,6 +377,7 @@ def build_graph(deps: Deps, checkpointer: Any):
         chosen = answer.get("recipe_id") if isinstance(answer, dict) else None
         if chosen not in {card["id"] for card in state["recipes"]}:
             return Command(goto="pick_recipe")
+        track(state, "recipe_picked", recipe=chosen)
         update = {"recipe_id": chosen, "side_ids": [], "swapped": []}
         return Command(goto="offer_sides", update=update)
 
@@ -335,26 +391,37 @@ def build_graph(deps: Deps, checkpointer: Any):
         if not sides:
             return Command(goto="check_items")
         rows = [
-            {"id": r.id, "title": r.title, "time_min": r.time_min, "image": r.image} for r in sides
+            {
+                "id": r.id,
+                "title": r.title,
+                "time_min": r.time_min,
+                "image": r.image,
+                "steps": list(r.steps),
+            }
+            for r in sides
         ]
         answer = interrupt({"surface": "SidesCarousel", "sides": rows})
         if (command := typed(answer)) is not None:
             return command
         wanted = _strings(answer, "side_ids")
         chosen = [row["id"] for row in rows if row["id"] in wanted]
+        track(state, "sides_chosen", recipes=chosen)
         return Command(goto="check_items", update={"side_ids": chosen})
 
     def check_items(state: State) -> Command:
         confirmed, denied = state.get("confirmed", []), state.get("denied", [])
-        pantry, gap = check_gap(
-            ports,
-            state["customer_ref"],
-            _dishes(state),
-            confirmed=confirmed,
-            denied=denied,
-            swapped=state.get("swapped", []),
-            extra=_written(state),
-        )
+        try:
+            pantry, gap = check_gap(
+                ports,
+                state["customer_ref"],
+                _dishes(state),
+                confirmed=confirmed,
+                denied=denied,
+                swapped=state.get("swapped", []),
+                extra=_written(state),
+            )
+        except UnsafeRecipeError:
+            return Command(goto=END, update={"reply": CHANGED})
         # Ask about all we can't vouch for: they may well have things they never mentioned.
         ask = [line for line in gap.lines if line.status is GapStatus.CHECK or line.must_buy]
         ontology = ports.catalog.ontology()
@@ -384,7 +451,21 @@ def build_graph(deps: Deps, checkpointer: Any):
         )
 
     def plan(state: State) -> Command:
-        shopping = plan_shopping(
+        try:
+            shopping = shop(state)
+        except UnsafeRecipeError:
+            return Command(goto=END, update={"reply": CHANGED})
+        written = _written(state)
+        if meals := state.get("meal_ids"):
+            title = f"your {len(meals)} dinner{'s' if len(meals) > 1 else ''}"
+        elif written:
+            title = written[0].title
+        else:
+            title = ports.recipes.get(state["recipe_id"]).title
+        return offer(state, shopping, title)
+
+    def shop(state: State):
+        return plan_shopping(
             ports,
             state["customer_ref"],
             _dishes(state),
@@ -394,18 +475,23 @@ def build_graph(deps: Deps, checkpointer: Any):
             swapped=state.get("swapped", []),
             extra=_written(state),
         )
-        written = _written(state)
-        title = written[0].title if written else ports.recipes.get(state["recipe_id"]).title
+
+    def offer(state: State, shopping: Any, title: str) -> Command:
         if not shopping.gap.to_buy:
             return Command(goto=END, update={"reply": f"You have everything for {title}."})
         stores = ports.stores.nearby(GeoPoint(**state["location"]), NEAREST_STORES)
         store_names = {s.id: s.name for s in stores}
-        options = views.plan_options(shopping, ports.catalog.ontology(), store_names)
+        regular = {}
+        if ports.deals:
+            skus = [p.sku for p in ports.catalog.products()]
+            regular = ports.deals.regular_prices(list(store_names), skus)
+        options = views.plan_options(shopping, ports.catalog.ontology(), store_names, regular)
         if not options:
             reply = f"No nearby store sells what's missing for {title}."
             return Command(goto=END, update={"reply": reply})
         explanation = explain_options(deps.model, options, list(store_names.values()))
         nearby = [{"id": s.id, "name": s.name, **s.location.model_dump()} for s in stores]
+        track(state, "plan_shown", options=len(options))
         update = {"options": options, "explanation": explanation, "nearby": nearby}
         return Command(goto="choose_plan", update=update)
 
@@ -425,6 +511,13 @@ def build_graph(deps: Deps, checkpointer: Any):
         option = next((o for o in state["options"] if o["id"] == wanted), None)
         if option is None:
             return Command(goto="choose_plan")
+        track(
+            state,
+            "plan_chosen",
+            fulfillment=option["fulfillment"],
+            labels=option["labels"],
+            price=option["price"],
+        )
         if option["fulfillment"] == "in_store":
             reply = views.trip_summary(option)
             return Command(goto=END, update={"reply": reply, "option_id": wanted})
@@ -444,6 +537,7 @@ def build_graph(deps: Deps, checkpointer: Any):
             "draft": fresh_draft(state, slots[0]),
             "notice": "",
         }
+        track(state, "cart_shown", fulfillment=option["fulfillment"])
         return Command(goto="confirm_order", update=update | _new_screen("cart_screen"))
 
     def changes_since_review(draft: OrderDraft) -> str:
@@ -524,6 +618,7 @@ def build_graph(deps: Deps, checkpointer: Any):
             update = {"draft": fresh_draft(state, Slot.model_validate(slot)), "notice": notice}
             return Command(goto="confirm_order", update=update)
         if not answer.get("confirm"):
+            track(state, "order_cancelled")
             return Command(goto="choose_plan")
         try:
             deps.confirmations.redeem(draft, answer.get("token", ""))
@@ -532,6 +627,7 @@ def build_graph(deps: Deps, checkpointer: Any):
         if why := changes_since_review(draft):
             return revised(state, draft, why)
         order_id = deps.orders.place(draft, idempotency_key=draft.draft_id)
+        track(state, "order_placed", total=str(draft.total), fulfillment=draft.fulfillment)
         reply = f"Order {order_id} placed: ${draft.total}, {draft.slot_label.lower()}."
         return Command(goto=END, update={"reply": reply})
 
@@ -540,10 +636,11 @@ def build_graph(deps: Deps, checkpointer: Any):
     for node, goes_to in (
         (understand, ("confirm_pantry", "suggest", END)),
         (confirm_pantry, ("understand", "confirm_pantry", "suggest", "check_items")),
-        (suggest, ("pick_recipe", END)),
+        (suggest, ("pick_recipe", "pick_meals", END)),
+        (pick_meals, ("understand", "pick_meals", "check_items")),
         (pick_recipe, ("understand", "pick_recipe", "offer_sides")),
         (offer_sides, ("understand", "check_items")),
-        (check_items, ("understand", "plan")),
+        (check_items, ("understand", "plan", END)),
         (plan, ("choose_plan", END)),
         (choose_plan, ("understand", "choose_plan", "draft_order", END)),
         (draft_order, ("confirm_order",)),
@@ -556,13 +653,13 @@ def build_graph(deps: Deps, checkpointer: Any):
 def _written(state: State) -> list[Recipe]:
     """The AI-written recipe, if that is the one they picked."""
     data = state.get("generated")
-    if not data or data["id"] != state.get("recipe_id"):
+    if state.get("meal_ids") or not data or data["id"] != state.get("recipe_id"):
         return []
     return [Recipe.model_validate(data)]
 
 
 def _dishes(state: State) -> list[str]:
-    return [state["recipe_id"], *state.get("side_ids", [])]
+    return state.get("meal_ids") or [state["recipe_id"], *state.get("side_ids", [])]
 
 
 def _strings(answer: Any, key: str) -> set[str]:

@@ -20,7 +20,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from pantry_agent.core.domain.ingredients import Allergen
+from pantry_agent.core.domain.ingredients import Allergen, Diet
 from pantry_agent.core.domain.ontology import Ontology
 from pantry_agent.core.domain.optimizer import OnlineOption, TravelMinutes, TripPreferences
 from pantry_agent.core.domain.pantry import PantryItem
@@ -28,6 +28,7 @@ from pantry_agent.core.domain.quantities import Quantity
 from pantry_agent.core.domain.recipes import Recipe
 from pantry_agent.core.domain.sourcing import Product
 from pantry_agent.core.domain.substitutions import Substitution
+from pantry_agent.core.events import EventLog
 from pantry_agent.core.review import ReviewQueue
 
 
@@ -63,7 +64,8 @@ class UserProfile(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     avoid: frozenset[Allergen] = frozenset()
-    household_size: int | None = Field(default=None, gt=0)
+    diet: Diet = Diet.ANY
+    household_size: int | None = Field(default=None, gt=0, le=12)
     out_of: frozenset[str] = frozenset()  # staples they've run out of
     allow_substitutes: bool = True
     travel_mode: TravelMode = TravelMode.DRIVE
@@ -121,6 +123,14 @@ class TravelTimeProvider(Protocol):
         ...
 
 
+class DealProvider(Protocol):
+    def regular_prices(
+        self, store_ids: Collection[str], skus: Collection[str]
+    ) -> Mapping[tuple[str, str], Decimal]:
+        """The usual price of products that are on offer now."""
+        ...
+
+
 class OrderOptionsProvider(Protocol):
     def options(self, stores: Sequence[Store]) -> Sequence[OnlineOption]: ...
 
@@ -159,6 +169,7 @@ class TurnLock(Protocol):
 
 class ProfileRepo(Protocol):
     def get(self, customer_ref: str) -> UserProfile: ...
+    def save(self, customer_ref: str, profile: UserProfile) -> None: ...
     def delete(self, customer_ref: str) -> None: ...
 
 
@@ -178,3 +189,5 @@ class Ports:
     search: RecipeSearch | None = None
     history: PurchaseHistory | None = None
     review: ReviewQueue | None = None
+    events: EventLog | None = None
+    deals: DealProvider | None = None

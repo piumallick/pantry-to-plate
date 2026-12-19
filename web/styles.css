@@ -184,3 +184,9 @@ button.link { border: 0; background: none; padding: 0; color: var(--accent); tex
 dialog:has(img) { width: min(44rem, 94vw); max-width: none; }
 dialog img { margin-bottom: .75rem; }
 .panel .route { margin-bottom: .5rem; }
+.ticks { display: grid; grid-template-columns: repeat(3, auto); gap: .3rem 1rem; margin-bottom: .75rem; }
+#preferences .field { display: block; margin-bottom: .5rem; }
+.panel details { margin-top: .4rem; }
+.panel .shelf { list-style: none; padding: 0; }
+.panel .shelf li { display: flex; justify-content: space-between; gap: .5rem; align-items: center; margin-bottom: .3rem; }
+.panel .shelf button { font-size: .75rem; flex: none; }

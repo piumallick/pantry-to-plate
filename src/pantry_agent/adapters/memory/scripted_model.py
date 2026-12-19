@@ -69,6 +69,11 @@ class ScriptedModel:
             return ParsedMessage(intent="saved")
         if re.search(r"\b(purchases|i bought|did i buy)\b", lowered):
             return ParsedMessage(intent="history")
+        week = re.search(r"\bmeal plan\b|\bplan\b.*\b(week|dinners|meals)\b", lowered)
+        if week:
+            count = re.search(r"\b([1-7]) (?:dinners|meals|days)\b", lowered)
+            meals = int(count[1]) if count else None
+            return ParsedMessage(intent="week", meals=meals, max_time_min=max_time)
         listing = re.search(r"\b(?:i have|i've got|i got)\b(.*)", lowered)
         if listing:
             parts = re.split(r",|\band\b|[.;?!]", listing.group(1))

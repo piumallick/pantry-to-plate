@@ -64,6 +64,7 @@ class App:
         lists = {
             "pantry": "PantryConfirm",
             "recipes": "RecipeCardList",
+            "meals": "MealPlan",
             "sides": "SidesCarousel",
             "items": "ItemCheck",
             "options": "PlanComparison",
@@ -230,7 +231,7 @@ def saved_ids(ports):
 def test_purchases_start_unticked_and_only_ticked_ones_are_saved():
     ports = sample_ports()
     app = App(ports).say("add from my recent purchases")
-    assert [r["include"] for r in app.data["items"]] == [False, False, False]
+    assert [r["include"] for r in app.data["items"]] == [False] * 4
     confirm(app, keep={"rice"})
     assert saved_ids(ports) == ["ing:rice"]
     assert ports.pantry.get("c1")[0].source == "loyalty"
