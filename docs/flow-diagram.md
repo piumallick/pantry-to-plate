@@ -41,8 +41,7 @@ flowchart TD
     confirm_order -->|new time slot, or prices changed| confirm_order
     confirm_order -->|back| choose_plan
     confirm_order -->|cart can't be repaired| plan
-    confirm_order -->|valid signed token: order placed| END
-    confirm_order -->|bad token| END
+    confirm_order -->|order placed, or<br/>refused for a bad token| END
 ```
 
 At any screen, typing a new message or sending a photo goes back to `understand`. Those
