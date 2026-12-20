@@ -26,6 +26,12 @@ STEPS: dict[str, tuple[str, ...]] = {
         "Spread over the fruit and bake for about 40 minutes, until a skewer comes out clean.",
         "Cool for 10 minutes before turning out.",
     ),
+    "rcp:mango_lassi": (
+        "Peel the mangoes, cut the flesh from the stones and chop it.",
+        "Blend with the yogurt and milk until smooth.",
+        "Taste, add the sugar if you like, and blend again. Add a splash of water if too thick.",
+        "Serve cold, or keep in the fridge and drink the same day.",
+    ),
     "rcp:cucumber_raita": (
         "Grate the cucumber and squeeze out the water.",
         "Stir into the yogurt with salt and chill until serving.",

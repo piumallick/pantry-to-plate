@@ -115,6 +115,7 @@ INGREDIENTS = [
     _ing("honey", "honey", density_g_per_ml=1.42),
     _ing("cumin", "cumin", synonyms=("cumin seeds",), density_g_per_ml=0.5),
     _ing("curry_powder", "curry powder", density_g_per_ml=0.5),
+    _ing("mango", "mango", synonyms=("mangoes", "mangos"), grams_per_each=300),
 ]
 
 _MEAT = {"chicken_thigh", "shrimp", "ground_beef"}
@@ -122,7 +123,8 @@ _ANIMAL = {"yogurt", "egg", "milk", "butter", "cheese", "parmesan", "cream", "pa
 # Days each usually keeps once home.
 _SHELF_LIFE = {
     "shrimp": 2, "chicken_thigh": 3, "ground_beef": 3, "spinach": 5, "banana": 5, "bread": 5,
-    "pineapple": 5, "mushroom": 6, "broccoli": 6, "lettuce": 6, "cucumber": 7, "tomato": 7,
+    "pineapple": 5, "mango": 5, "mushroom": 6, "broccoli": 6, "lettuce": 6, "cucumber": 7,
+    "tomato": 7,
     "tofu": 7, "milk": 7, "bell_pepper": 8, "paneer": 10, "cream": 10, "yogurt": 14,
     "tortilla": 14, "lemon": 21, "lime": 21, "carrot": 21, "ginger": 21, "egg": 28, "onion": 30,
     "shallot": 30, "potato": 30, "cheese": 30, "garlic": 60,
@@ -192,6 +194,7 @@ _PRODUCTS = [
     ("honey-std", "honey", "Honey 12 oz", _q(12, Unit.OZ), "4.29"),
     ("cumin-std", "cumin", "Cumin 2 oz", _q(2, Unit.OZ), "2.49"),
     ("curry-powder-std", "curry_powder", "Curry powder 2 oz", _q(2, Unit.OZ), "2.79"),
+    ("mango-std", "mango", "Mango", _q(1, Unit.EACH), "0.99"),
 ]
 
 PRODUCTS = [
@@ -457,6 +460,16 @@ RECIPES = [
         ("milk", _q(3, Unit.CUP), True),
         ("banana", _q(2, Unit.EACH), True),
         ("honey", _q(2, Unit.TBSP), False),
+        dinner=False,
+    ),
+    _recipe(
+        "mango_lassi",
+        "Mango lassi",
+        10,
+        ("mango", _q(2, Unit.EACH), True),
+        ("yogurt", _q(2, Unit.CUP), True),
+        ("milk", _q(1, Unit.CUP), True),
+        ("sugar", _q(2, Unit.TBSP), False),
         dinner=False,
     ),
     _recipe(
