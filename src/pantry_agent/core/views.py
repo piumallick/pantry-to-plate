@@ -116,10 +116,22 @@ def trip_summary(option: dict) -> str:
     guess = " (estimated)" if option.get("travel_estimated") else ""
     where = " then ".join(option["store_names"])
     lines = [f"{where}, about {option['travel_min']} min of travel{guess}."]
-    for item in option["items"]:
-        swap = f" (instead of {item['instead_of']})" if item["instead_of"] else ""
-        own = " (store brand)" if item.get("store_brand") else ""
-        lines.append(f"- {item['packs']} x {item['name']}{own} at {item['store_name']}{swap}")
+    for store in option["store_names"]:  # in the order they're visited
+        lines.append(f"\n{store}")
+        bought: dict[str, list[dict]] = {}  # one line per product, however many dishes need it
+        for item in option["items"]:
+            if item["store_name"] == store:
+                bought.setdefault(item["sku"], []).append(item)
+        if not bought:
+            # A stop with nothing assigned is there in case a shelf is empty elsewhere.
+            lines.append("- Backup stop: only if something was missing elsewhere")
+        for same in bought.values():
+            packs = sum(i["packs"] for i in same)
+            own = " (store brand)" if same[0].get("store_brand") else ""
+            swaps = [i["instead_of"] for i in same if i["instead_of"]]
+            some = "" if len(swaps) == len(same) else "partly "
+            swap = f" ({some}instead of {', '.join(swaps)})" if swaps else ""
+            lines.append(f"- {packs} x {same[0]['name']}{own}{swap}")
     return "\n".join(lines)
 
 

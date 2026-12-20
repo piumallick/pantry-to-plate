@@ -118,6 +118,9 @@ def test_in_store_choice_ends_with_a_shopping_list():
     chat.press(option_id=trip["id"])
     assert chat.screen is None
     assert "Spaghetti" in chat.reply
+    for store in trip["store_names"]:
+        assert chat.reply.splitlines().count(store) == 1  # one heading per store
+    assert " at " not in chat.reply
 
 
 def test_typing_mid_flow_updates_the_plan_for_the_same_recipe():

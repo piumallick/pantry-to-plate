@@ -79,15 +79,20 @@ function method({ title, steps }) {
 // Lets a shopper say an item wasn't on the shelf, so the store can restock and we guess better.
 function shelf(option) {
   return h("details", {}, h("summary", {}, "Couldn't find something?"),
-    h("ul", { class: "shelf" }, option.items.map((item) => {
+    option.store_names.map((store) => {
+      const here = option.items.filter((item) => item.store_name === store);
+      const bought = [...new Map(here.map((item) => [item.sku, item])).values()];
+      return bought.length > 0 && h("div", {}, h("p", { class: "meta" }, store),
+        h("ul", { class: "shelf" }, bought.map((item) => {
       const button = h("button", { type: "button", onclick: async () => {
         button.disabled = true;
         const ok = await api("feedback/not-found", "POST", { store_id: item.store_id, sku: item.sku });
         button.textContent = ok ? "Reported, thanks" : "Try again";
         button.disabled = Boolean(ok);
       } }, "Not on shelf");
-      return h("li", {}, h("span", {}, `${item.name} · ${item.store_name}`), button);
-    })));
+      return h("li", {}, h("span", {}, item.name), button);
+        })));
+    }));
 }
 
 // Calls outside the conversation. Returns the response, or null if it failed.
