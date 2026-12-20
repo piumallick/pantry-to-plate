@@ -230,8 +230,14 @@ class AgentSession:
         location: GeoPoint,
         text: str,
         catalogs: Collection[str] = ALL_CATALOGS,
+        may_order: bool = True,
     ) -> Turn:
-        return _collect(self.stream_text(thread_id, customer_ref, location, text, catalogs))
+        events = self.stream_text(thread_id, customer_ref, location, text, catalogs, may_order)
+        return _collect(events)
+
+    def waiting(self, thread_id: str, customer_ref: str) -> bool:
+        """True if the conversation is paused at a screen."""
+        return self._open(thread_id, customer_ref)[1] is not None
 
     def send_action(
         self,
@@ -299,9 +305,12 @@ class AgentSession:
         location: GeoPoint,
         text: str,
         catalogs: Collection[str] = ALL_CATALOGS,
+        may_order: bool = True,
     ) -> Iterator[dict]:
+        """may_order=False starts a conversation that can never reach an order."""
         return self._one_at_a_time(
-            thread_id, lambda: self._text(thread_id, customer_ref, location, text, catalogs)
+            thread_id,
+            lambda: self._text(thread_id, customer_ref, location, text, catalogs, may_order),
         )
 
     def _text(
@@ -311,6 +320,7 @@ class AgentSession:
         location: GeoPoint,
         text: str,
         catalogs: Collection[str],
+        may_order: bool,
     ) -> Iterator[dict]:
         config, pending = self._open(thread_id, customer_ref)
         if pending:
@@ -318,6 +328,8 @@ class AgentSession:
         # Conversations are stored, so keep only about 100 m of precision.
         coarse = {"lat": round(location.lat, 3), "lon": round(location.lon, 3)}
         start = {"customer_ref": customer_ref, "location": coarse, "message": text}
+        if not may_order:
+            start["no_ordering"] = True
         return self._run(_FRESH | start, config, None, catalogs)
 
     def send_photo(

@@ -47,6 +47,19 @@ tomato omelette and garlic butter rice.
 
 Then `approve "<key>"` or `reject "<key>"`.
 
+## Talk to it from another agent (A2A)
+
+With the server running in development:
+
+```bash
+.venv/bin/python examples/a2a_client.py
+```
+
+The Agent Card is at `/.well-known/agent-card.json`. Other agents can get recipes, meal plans
+and store options, but can't order. See `src/pantry_agent/adapters/a2a/app.py`. Outside
+development it is off unless `PANTRY_A2A_URL` is set, and it isn't exposed through API
+Management.
+
 ## See what customers do
 
 ```bash

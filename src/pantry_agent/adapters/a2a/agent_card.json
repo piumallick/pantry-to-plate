@@ -1,0 +1,52 @@
+{
+  "name": "Pantry-to-Plate",
+  "description": "Suggests recipes from what a customer already has, plans several dinners, and compares ways to get the missing ingredients. Stores, prices and stock are sample data. It does not place orders.",
+  "supportedInterfaces": [
+    {
+      "url": "https://pantry.example.com/a2a",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "version": "0.1.0",
+  "capabilities": { "streaming": true, "pushNotifications": false },
+  "securitySchemes": {
+    "bearer": {
+      "httpAuthSecurityScheme": {
+        "scheme": "Bearer",
+        "bearerFormat": "JWT",
+        "description": "A token that identifies the customer the calling agent is acting for."
+      }
+    }
+  },
+  "securityRequirements": [{ "schemes": { "bearer": { "list": [] } } }],
+  "defaultInputModes": ["text/plain", "application/json"],
+  "defaultOutputModes": ["text/plain", "application/a2ui+json"],
+  "skills": [
+    {
+      "id": "suggest-recipes",
+      "name": "Suggest recipes",
+      "description": "Recipes that fit what the customer has, their time, diet and allergies. Stating an allergy or diet saves it to their profile unless they ask otherwise.",
+      "tags": ["cooking", "recipes", "pantry", "allergies"],
+      "examples": [
+        "I have rice, garlic and chicken thighs",
+        "What can I cook in 30 minutes?",
+        "I'm allergic to peanuts, just for today. Cook something with rice"
+      ]
+    },
+    {
+      "id": "plan-dinners",
+      "name": "Plan dinners",
+      "description": "Picks up to seven dinners and adds up one shopping list for all of them.",
+      "tags": ["meal plan", "shopping list"],
+      "examples": ["Plan 3 dinners", "Plan my dinners for the week"]
+    },
+    {
+      "id": "compare-shopping-options",
+      "name": "Compare shopping options",
+      "description": "After a recipe or meal plan is chosen, compares nearby stores, pickup and delivery for the missing ingredients by price, travel time and likely stock. Needs the customer's location. Stops before ordering.",
+      "tags": ["groceries", "stores", "prices"],
+      "examples": ["Where can I get what's missing?"]
+    }
+  ]
+}

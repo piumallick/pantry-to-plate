@@ -19,6 +19,7 @@ on stand-ins.
     PANTRY_EVENTS_FILE         local development only: what customers did, for events_report
     PANTRY_PROFILE_FILE        local development only: saved preferences (.profiles.json)
     PANTRY_SEARCH_INDEX        optional: AI Search index for recipes (catalog.schema.name)
+    PANTRY_A2A_URL             optional: public address of /a2a; setting it turns A2A on
 """
 
 from __future__ import annotations
@@ -130,7 +131,12 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
     session = AgentSession(
         build_graph(deps, saver), model, known, lock, conversations, ports, draw_map
     )
-    return create_app(session, edge_key)
+    app = create_app(session, edge_key)
+    if url := env.get("PANTRY_A2A_URL"):
+        from pantry_agent.adapters.a2a.app import add_a2a
+
+        add_a2a(app, session, edge_key, url)
+    return app
 
 
 def maps_key_from_file(path: Path) -> str:
@@ -154,6 +160,7 @@ def main() -> None:
         env["PANTRY_MAPS_KEY"] = maps_key_from_file(Path(".env"))
     if dev:
         env.setdefault("PANTRY_PROFILE_FILE", ".profiles.json")
+        env.setdefault("PANTRY_A2A_URL", f"http://127.0.0.1:{port}/a2a")
     # Development listens on this machine only.
     app = build_app(env)
     web = Path(__file__).resolve().parents[4] / "web"  # present in a source checkout

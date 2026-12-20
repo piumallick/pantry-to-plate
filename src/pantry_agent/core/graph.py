@@ -69,6 +69,7 @@ HELP = 'Tell me what you have ("I have rice and garlic") or ask what you can coo
 class State(TypedDict, total=False):
     # Given by the caller with each message.
     customer_ref: str
+    no_ordering: bool  # set when the caller must never place an order
     location: dict[str, float]
     message: str
     # Built up during the conversation.
@@ -551,6 +552,9 @@ def build_graph(deps: Deps, checkpointer: Any):
         )
         if option["fulfillment"] == "in_store":
             reply = views.trip_summary(option)
+            return Command(goto=END, update={"reply": reply, "option_id": wanted})
+        if state.get("no_ordering"):
+            reply = "To order this for pickup or delivery, the customer has to do it in the app."
             return Command(goto=END, update={"reply": reply, "option_id": wanted})
         return Command(goto="draft_order", update={"option_id": wanted})
 
