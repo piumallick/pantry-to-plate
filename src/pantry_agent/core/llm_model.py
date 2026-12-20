@@ -10,6 +10,7 @@ import json
 
 from pydantic import BaseModel, ValidationError
 
+from pantry_agent.core import parse_examples
 from pantry_agent.core.model import ChatClient, DraftRecipe, ModelError, ParsedMessage
 
 MAX_MESSAGE_CHARS = 2000
@@ -85,7 +86,8 @@ class LLMModel:
         self._chat = chat
 
     def parse_message(self, text: str, known_names: list[str]) -> ParsedMessage:
-        system = PARSE_PROMPT.format(names=", ".join(sorted(known_names)))
+        rules = PARSE_PROMPT.format(names=", ".join(sorted(known_names)))
+        system = f"{rules}\n\n{parse_examples.as_prompt()}"
         for _ in range(2):  # models occasionally return broken JSON; ask again once
             reply = self._chat.complete("fast", system, text[:MAX_MESSAGE_CHARS])
             try:
