@@ -10,3 +10,7 @@ dist/
 azure-map.jpg
 .events.jsonl*
 .profiles.json*
+
+# Local machine files
+.DS_Store
+.vscode/
