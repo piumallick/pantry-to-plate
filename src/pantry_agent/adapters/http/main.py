@@ -24,6 +24,10 @@ on stand-ins.
     PANTRY_PROFILE_FILE        local development only: saved preferences (.profiles.json)
     PANTRY_SEARCH_INDEX        optional: AI Search index for recipes (catalog.schema.name)
     PANTRY_A2A_URL             optional: public address of /a2a; setting it turns A2A on
+    PANTRY_SERVE_WEB           "1": on Databricks Apps, serve the web page from the app
+                               itself, with the signed-in workspace user as the customer
+                               (see adapters/http/app_web.py)
+    PANTRY_WEB_DIR             where the web/ folder is, if not beside a source checkout
 """
 
 from __future__ import annotations
@@ -173,6 +177,15 @@ def maps_key_from_file(path: Path) -> str:
     return ""
 
 
+def web_dir(env: Mapping[str, str]) -> Path:
+    """The web/ folder: set PANTRY_WEB_DIR; else a source checkout; else the
+    current folder (a pip-installed app has its files synced beside it)."""
+    if value := env.get("PANTRY_WEB_DIR"):
+        return Path(value)
+    checkout = Path(__file__).resolve().parents[4] / "web"
+    return checkout if checkout.is_dir() else Path.cwd() / "web"
+
+
 def main() -> None:
     import uvicorn
 
@@ -185,10 +198,10 @@ def main() -> None:
         env = with_env_file(env, Path(".env"))
         env.setdefault("PANTRY_PROFILE_FILE", ".profiles.json")
         env.setdefault("PANTRY_A2A_URL", f"http://127.0.0.1:{port}/a2a")
-    # Development listens on this machine only.
     app = build_app(env)
-    web = Path(__file__).resolve().parents[4] / "web"  # present in a source checkout
+    web = web_dir(env)
     if dev and web.is_dir():
+        # Development listens on this machine only.
         from pantry_agent.adapters.http.dev_web import add_web
 
         add_web(
@@ -197,6 +210,15 @@ def main() -> None:
             os.environ.get("PANTRY_EDGE_KEY") or "local-development-key",
             scripted_model=not uses_real_model(env),
         )
+    if not dev and env.get("PANTRY_SERVE_WEB") == "1":
+        # Databricks Apps: the platform hosts the page and identifies the
+        # signed-in user, so a demo needs no API Management in front. app_web
+        # plays the edge, with the user's keyed hash as the customer.
+        if not web.is_dir():
+            raise RuntimeError(f"the web/ folder was not found at {web}")
+        from pantry_agent.adapters.http.app_web import add_web
+
+        add_web(app, web, env["PANTRY_EDGE_KEY"], secret=env["PANTRY_CONFIRM_SECRET"].encode())
     uvicorn.run(app, host="127.0.0.1" if dev else "0.0.0.0", port=port)
 
 

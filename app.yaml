@@ -20,6 +20,13 @@ env:
     value: "host=<lakebase host> dbname=<database> user=<app client id> sslmode=require"
   - name: PANTRY_LAKEBASE_ENDPOINT
     value: "projects/<id>/branches/<id>/endpoints/<id>"
+  # Serve the web page from the app: Databricks Apps' built-in login identifies
+  # the customer, so a demo deployment needs no API Management in front.
+  - name: PANTRY_SERVE_WEB
+    value: "1"
+  # The web/ folder ships with the synced source; set this only if it lives elsewhere.
+  # - name: PANTRY_WEB_DIR
+  #   value: "/Workspace/.../web"
   # Optional: recipe search by meaning. Add the index as an app resource, then uncomment.
   # - name: PANTRY_SEARCH_INDEX
   #   valueFrom: vector-search-index
