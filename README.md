@@ -4,7 +4,8 @@ A chat assistant that suggests recipes from what you already have, finds the mis
 ingredients at nearby stores (or online), and shows it all as A2UI 1.0 screens.
 
 **Status:** a working prototype on made-up data. Stores, prices, stock and orders are sample
-data. No real AI model, Databricks workspace or Azure service has been connected yet.
+data. A real AI model (OpenAI) can be used locally; no Databricks workspace or Azure service
+has been connected yet.
 
 ## Try it
 
@@ -16,8 +17,10 @@ python3 -m venv .venv
 PANTRY_DEV=1 .venv/bin/python -m pantry_agent.adapters.http.main
 ```
 
-Open http://localhost:8000. A simple stand-in replaces the AI model, so use phrases like the
-suggestions on screen. It can write three dishes that aren't in the sample recipes: pancakes,
+Open http://localhost:8000 (set `PORT` to use another port). With `LLM_MODE=live` in `.env`,
+messages go to the real model and recipes are searched by meaning with OpenAI embeddings
+(paid calls; see `.env.example`). Otherwise a simple stand-in
+replaces it, so use phrases like the suggestions on screen. The stand-in can write three dishes that aren't in the sample recipes: pancakes,
 tomato omelette and garlic butter rice.
 
 ## What works
@@ -100,7 +103,8 @@ adds one check function. Without the basic catalog the client receives text only
 | `src/pantry_agent/adapters/` | HTTP, Lakebase, Azure Maps, model gateway, sample data |
 | `web/` | Web app (plain HTML, CSS and JavaScript) |
 
-To try a real model, copy `.env.example` to `.env`, fill it in, and run
-`examples/step8_live_check.py`. Never commit or paste the token.
+To try a real model, copy `.env.example` to `.env`, set `LLM_MODE=live` and `OPENAI_API_KEY`
+(or fill in the gateway settings and leave `LLM_MODE` out), and run
+`examples/step8_live_check.py`. Never commit or paste a key.
 
 Recipe photos are from Wikimedia Commons; see `web/credits.html`.

@@ -76,7 +76,10 @@ def search_recipes(ports: Ports, craving: str) -> Sequence[str] | None:
     """Recipe ids that fit what the user fancies. None: nothing to narrow by."""
     if not craving or ports.search is None:
         return None
-    found = list(ports.search.search(craving, SEARCH_LIMIT))
+    found = ports.search.search(craving, SEARCH_LIMIT)
+    if found is None:  # search is down: show recipes without narrowing
+        return None
+    found = list(found)
     if ports.review:  # the search index is built from the catalog, not from approvals
         ids_by_name = {
             name.lower(): i.id

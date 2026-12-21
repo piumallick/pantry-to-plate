@@ -41,6 +41,8 @@ EXAMPLES: tuple[tuple[str, dict], ...] = (
         {"intent": "recipes", "avoid": ["shellfish"], "dont_save": True},
     ),
     ("I really don't like fish. Any dinner ideas?", {"intent": "recipes"}),
+    # Asking about an allergy is not saying that anyone here has it.
+    ("Would these noodles be all right for people with a sesame allergy?", {"intent": "other"}),
     ("I have soy sauce and some peanuts", {
         "intent": "pantry",
         "items": [

@@ -31,11 +31,14 @@ class GatewayChat:
         models: Mapping[str, str],
         *,
         timeout_s: float = 20,
+        limit_field: str = "max_tokens",  # newer OpenAI models want max_completion_tokens
+        max_tokens: int = 1000,
         transport: httpx.BaseTransport | None = None,  # tests plug a fake in here
     ) -> None:
         if not base_url.startswith("https://"):
             raise ValueError("gateway URL must be https: the token travels with every call")
         self._models = dict(models)
+        self._limit = {limit_field: max_tokens}
         self._http = httpx.Client(
             base_url=base_url.rstrip("/"),
             headers={"Authorization": f"Bearer {token}"},
@@ -69,7 +72,7 @@ class GatewayChat:
                 {"role": "system", "content": system},
                 {"role": "user", "content": content},
             ],
-            "max_tokens": 1000,
+            **self._limit,
         }
         for attempt in (1, 2):  # one retry for passing trouble
             try:

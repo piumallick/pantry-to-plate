@@ -14,6 +14,10 @@ on stand-ins.
     PANTRY_LAKEBASE_ENDPOINT   projects/<id>/branches/<id>/endpoints/<id>
     PANTRY_GATEWAY_URL, _TOKEN, PANTRY_MODEL_FAST, PANTRY_MODEL_REASONING
     PANTRY_MODEL_VISION        optional: model for photos (default: the reasoning model)
+    LLM_MODE                   "live": call OpenAI (backup Anthropic) instead of the gateway;
+                               "fake": scripted model, local development only. The other
+                               LLM settings are listed in adapters/gateway/providers.py.
+                               In local development they are also read from ./.env
     PANTRY_RETENTION_DAYS      delete conversations untouched this long (default 30)
     PANTRY_REVIEW_FILE         local development only: recipe review queue file
     PANTRY_EVENTS_FILE         local development only: what customers did, for events_report
@@ -34,6 +38,8 @@ from fastapi import FastAPI
 from pantry_agent.adapters.azure.maps import AzureMapsTravel
 from pantry_agent.adapters.azure.static_map import AzureStaticMap
 from pantry_agent.adapters.events_report import events_file
+from pantry_agent.adapters.gateway.providers import chat_from_env, with_env_file
+from pantry_agent.adapters.gateway.recipe_search import DEFAULT_MODEL, EmbeddingSearch
 from pantry_agent.adapters.http.app import create_app
 from pantry_agent.adapters.memory.events import FileEventLog
 from pantry_agent.adapters.memory.orders import MemoryOrderGateway
@@ -115,12 +121,22 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
         events=events,
         availability=ReportedAvailability(MemoryAvailability(), events),
     )
+    # After the line above, so approved recipes are searched too.
+    if not env.get("PANTRY_SEARCH_INDEX") and env.get("LLM_MODE") == "live":
+        if key := env.get("OPENAI_API_KEY"):
+            search = EmbeddingSearch(
+                ports.recipes.all,
+                ports.catalog.ontology(),
+                key,
+                model=env.get("EMBEDDING_MODEL") or DEFAULT_MODEL,
+                timeout_s=float(env.get("LLM_TIMEOUT_SECONDS") or 20),
+            )
+            ports = replace(ports, search=search)
 
-    if env.get("PANTRY_GATEWAY_URL") or not dev:
-        from pantry_agent.adapters.gateway.client import GatewayChat
+    if uses_real_model(env):
         from pantry_agent.core.llm_model import LLMModel
 
-        model = LLMModel(GatewayChat.from_env(env))
+        model = LLMModel(chat_from_env(env))
     else:
         from pantry_agent.adapters.memory.scripted_model import ScriptedModel
 
@@ -137,6 +153,13 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
 
         add_a2a(app, session, edge_key, url)
     return app
+
+
+def uses_real_model(env: Mapping[str, str]) -> bool:
+    if env.get("PANTRY_DEV") != "1":
+        return True
+    mode = env.get("LLM_MODE")
+    return mode == "live" or (mode != "fake" and bool(env.get("PANTRY_GATEWAY_URL")))
 
 
 def maps_key_from_file(path: Path) -> str:
@@ -159,6 +182,7 @@ def main() -> None:
     if dev and not env.get("PANTRY_MAPS_KEY"):
         env["PANTRY_MAPS_KEY"] = maps_key_from_file(Path(".env"))
     if dev:
+        env = with_env_file(env, Path(".env"))
         env.setdefault("PANTRY_PROFILE_FILE", ".profiles.json")
         env.setdefault("PANTRY_A2A_URL", f"http://127.0.0.1:{port}/a2a")
     # Development listens on this machine only.
@@ -171,7 +195,7 @@ def main() -> None:
             app,
             web,
             os.environ.get("PANTRY_EDGE_KEY") or "local-development-key",
-            scripted_model=not os.environ.get("PANTRY_GATEWAY_URL"),
+            scripted_model=not uses_real_model(env),
         )
     uvicorn.run(app, host="127.0.0.1" if dev else "0.0.0.0", port=port)
 

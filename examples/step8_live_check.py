@@ -1,13 +1,13 @@
 """Check a REAL model through your gateway. Costs a few small calls.
 
-set -a && source .env && set +a
-.venv/bin/python examples/step8_live_check.py
+.venv/bin/python examples/step8_live_check.py   # reads the LLM settings from .env
 """
 
+import os
 import sys
 from pathlib import Path
 
-from pantry_agent.adapters.gateway.client import GatewayChat
+from pantry_agent.adapters.gateway.providers import chat_from_env, with_env_file
 from pantry_agent.adapters.memory.repos import sample_ports
 from pantry_agent.core.explain import facts_for, is_faithful
 from pantry_agent.core.images import strip_jpeg_metadata
@@ -42,7 +42,7 @@ OPTION = {
 
 def main() -> None:
     try:
-        model = LLMModel(GatewayChat.from_env())
+        model = LLMModel(chat_from_env(with_env_file(os.environ, Path(".env"))))
         names = [i.name for i in sample_ports().catalog.ontology().values()]
         passed = 0
         for text, intent, items in CASES:

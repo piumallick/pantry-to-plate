@@ -3,7 +3,7 @@
     python examples/score_allergy_parsing.py           # the configured AI model
     python examples/score_allergy_parsing.py --rules   # the offline stand-in
 
-The model run needs the same PANTRY_GATEWAY_* settings as the server, and costs one
+The model run uses the same model settings as the server (.env is read), and costs one
 or two model calls per message. Exits 1 if any allergy was missed.
 """
 
@@ -48,10 +48,10 @@ def main() -> int:
 
         model: ModelClient = ScriptedModel()
     else:
-        from pantry_agent.adapters.gateway.client import GatewayChat
+        from pantry_agent.adapters.gateway.providers import chat_from_env, with_env_file
         from pantry_agent.core.llm_model import LLMModel
 
-        model = LLMModel(GatewayChat.from_env(os.environ))
+        model = LLMModel(chat_from_env(with_env_file(os.environ, Path(".env"))))
     cases = json.loads(CASES.read_text())
     known = [i.name for i in sample_ports().catalog.ontology().values()]
     wrong = score(model, cases, known)

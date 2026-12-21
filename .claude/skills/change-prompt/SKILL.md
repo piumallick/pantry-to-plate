@@ -27,8 +27,8 @@ description: Change a prompt or few-shot example sent to the AI model in Pantry 
 
        .venv/bin/python examples/score_allergy_parsing.py
 
-   It needs the `PANTRY_GATEWAY_*` variables set in the environment and makes paid calls,
-   so ask the user first. Never print or commit the token.
+   It uses `LLM_MODE=live` settings from `.env`, or `PANTRY_GATEWAY_*` from the
+   environment, and makes paid calls, so ask the user first. Never print or commit the token.
 3. Report both scores. A change that adds a **missed** allergy is not acceptable.
 
 If no model is configured, say the change is **untested on a real model**. The `--rules`

@@ -24,5 +24,7 @@
   {"text": "I have milk and eggs", "avoid": [], "unknown": [], "removes": false, "this_chat_only": false},
   {"text": "We ran out of soy sauce", "avoid": [], "unknown": [], "removes": false, "this_chat_only": false},
   {"text": "Is this recipe safe for a peanut allergy?", "avoid": [], "unknown": [], "removes": false, "this_chat_only": false},
+  {"text": "Does this dish work for someone who can't have shellfish?", "avoid": [], "unknown": [], "removes": false, "this_chat_only": false},
+  {"text": "Is there egg in this? I'm allergic to it", "avoid": ["egg"], "unknown": [], "removes": false, "this_chat_only": false},
   {"text": "No one here is allergic to anything", "avoid": [], "unknown": [], "removes": false, "this_chat_only": false}
 ]
