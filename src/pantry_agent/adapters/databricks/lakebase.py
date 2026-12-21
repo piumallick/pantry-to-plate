@@ -26,7 +26,7 @@ from pantry_agent.core.domain.quantities import Quantity
 from pantry_agent.core.domain.recipes import Recipe
 from pantry_agent.core.events import Event
 from pantry_agent.core.ports import UserProfile
-from pantry_agent.core.review import ReviewItem, Status
+from pantry_agent.core.review import Imported, ReviewItem, Status
 
 log = logging.getLogger(__name__)
 
@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS {SCHEMA}.recipe_review (
     submitted_at timestamptz NOT NULL DEFAULT now(),
     decided_at   timestamptz
 );
+ALTER TABLE {SCHEMA}.recipe_review ADD COLUMN IF NOT EXISTS imported jsonb;
 """
 
 # A turn renews its lock while it runs, so a crashed server frees the conversation soon.
@@ -330,21 +331,29 @@ class LakebaseReviewQueue:
     def __init__(self, pool: ConnectionPool) -> None:
         self._pool = pool
 
-    def submit(self, key: str, recipe: Recipe, takes_sides: bool) -> Status:
+    def submit(
+        self, key: str, recipe: Recipe, takes_sides: bool, imported: Imported | None = None
+    ) -> Status:
         with self._pool.connection() as conn:
             row = conn.execute(
-                f"INSERT INTO {SCHEMA}.recipe_review (key, recipe, takes_sides)"
-                " VALUES (%s, %s, %s) ON CONFLICT (key)"
+                f"INSERT INTO {SCHEMA}.recipe_review (key, recipe, takes_sides, imported)"
+                " VALUES (%s, %s, %s, %s) ON CONFLICT (key)"
                 " DO UPDATE SET times_asked = recipe_review.times_asked + 1"
                 " RETURNING status",
-                (key, Jsonb(recipe.model_dump(mode="json")), takes_sides),
+                (
+                    key,
+                    Jsonb(recipe.model_dump(mode="json")),
+                    takes_sides,
+                    Jsonb(imported.model_dump(mode="json")) if imported else None,
+                ),
             ).fetchone()
         return Status(row["status"])
 
     def items(self, status: Status) -> list[ReviewItem]:
         with self._pool.connection() as conn:
             rows = conn.execute(
-                f"SELECT key, recipe, takes_sides, status, times_asked FROM {SCHEMA}.recipe_review"
+                f"SELECT key, recipe, takes_sides, status, times_asked, imported"
+                f" FROM {SCHEMA}.recipe_review"
                 " WHERE status = %s ORDER BY times_asked DESC, submitted_at",
                 (status.value,),
             ).fetchall()

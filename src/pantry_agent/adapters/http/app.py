@@ -4,6 +4,7 @@
     POST /api/v1/conversations/{id}/actions    an A2UI 1.0 client "action" message
     POST /api/v1/conversations/{id}/photos     {"image": base64 JPEG, "location": {...}}
     DELETE /api/v1/customer                    delete the customer's stored data
+    POST /api/v1/recipes/import              {"text", "source_url"?}: queue a pasted recipe
     GET, PUT /api/v1/profile                   allergies, diet and household size
     POST /api/v1/feedback/not-found            {"store_id", "sku"}: it wasn't on the shelf
     GET  /api/v1/capabilities                  A2UI agent capabilities
@@ -26,6 +27,7 @@ import hmac
 import json
 import logging
 from collections.abc import Iterator
+from dataclasses import asdict
 from itertools import chain
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Path
@@ -36,6 +38,7 @@ from pydantic import BaseModel, Field
 from pantry_agent.core.domain.ingredients import Allergen, Diet
 from pantry_agent.core.images import MAX_PHOTO_BYTES, BadPhotoError
 from pantry_agent.core.ports import GeoPoint, UserProfile
+from pantry_agent.core.recipe_import import MAX_CHARS
 from pantry_agent.core.session import AgentSession, BusyError
 from pantry_agent.core.ui.composers import BASIC_CATALOG_ID, CATALOG_ID
 
@@ -90,6 +93,11 @@ class Message(BaseModel):
 class Photo(BaseModel):
     image: str = Field(min_length=4, max_length=MAX_PHOTO_BYTES * 4 // 3 + 4)  # base64 JPEG
     location: GeoPoint
+
+
+class RecipeText(BaseModel):
+    text: str = Field(min_length=20, max_length=MAX_CHARS)
+    source_url: str = Field(default="", max_length=500, pattern=r"^(https?://\S+)?$")
 
 
 class Settings(BaseModel):
@@ -191,6 +199,10 @@ def create_app(session: AgentSession, edge_key: str) -> FastAPI:
             )
         except (binascii.Error, BadPhotoError):
             raise HTTPException(400, "send a JPEG photo under 4 MB") from None
+
+    @app.post("/api/v1/recipes/import")
+    def import_pasted(body: RecipeText, who: str = Depends(customer)) -> dict:
+        return asdict(session.import_recipe(body.text, body.source_url))
 
     @app.get("/api/v1/profile")
     def profile(who: str = Depends(customer)) -> Settings:

@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 
 from pantry_agent.core.domain.recipes import Recipe
-from pantry_agent.core.review import ReviewItem, Status
+from pantry_agent.core.review import Imported, ReviewItem, Status
 
 
 class MemoryReviewQueue:
@@ -22,13 +22,17 @@ class MemoryReviewQueue:
     def _save(self, items: dict[str, ReviewItem]) -> None:
         self._items = items
 
-    def submit(self, key: str, recipe: Recipe, takes_sides: bool) -> Status:
+    def submit(
+        self, key: str, recipe: Recipe, takes_sides: bool, imported: Imported | None = None
+    ) -> Status:
         with self._mutex:
             items = self._load()
             if held := items.get(key):
                 items[key] = held.model_copy(update={"times_asked": held.times_asked + 1})
             else:
-                items[key] = ReviewItem(key=key, recipe=recipe, takes_sides=takes_sides)
+                items[key] = ReviewItem(
+                    key=key, recipe=recipe, takes_sides=takes_sides, imported=imported
+                )
             self._save(items)
             return items[key].status
 

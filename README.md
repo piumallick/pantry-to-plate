@@ -42,7 +42,13 @@ tomato omelette and garlic butter rice.
 - "Not on shelf" reports, which lower that item's stock chance for 24 hours
 - Event tracking, without typed text or location
 
-## Review AI-written recipes
+## Add a recipe you found
+
+"Add a recipe" on the web page takes pasted text from anywhere (a site, a video description, a
+post) and an optional source link, which is saved but never opened. It needs a real model. Only
+the ingredients are kept, every one must be on the app's list, and it waits for review.
+
+## Review AI-written and pasted recipes
 
 ```bash
 .venv/bin/python -m pantry_agent.adapters.review_cli list

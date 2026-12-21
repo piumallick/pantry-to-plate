@@ -116,10 +116,104 @@ INGREDIENTS = [
     _ing("cumin", "cumin", synonyms=("cumin seeds",), density_g_per_ml=0.5),
     _ing("curry_powder", "curry powder", density_g_per_ml=0.5),
     _ing("mango", "mango", synonyms=("mangoes", "mangos"), grams_per_each=300),
+    _ing(
+        "cream_cheese",
+        "cream cheese",
+        allergens=frozenset({Allergen.MILK}),
+        density_g_per_ml=0.97,
+    ),
+    _ing(
+        "sour_cream",
+        "sour cream",
+        allergens=frozenset({Allergen.MILK}),
+        density_g_per_ml=0.96,
+    ),
+    _ing(
+        "skyr",
+        "skyr",
+        allergens=frozenset({Allergen.MILK}),
+        density_g_per_ml=1.05,
+    ),
+    _ing(
+        "graham_crumbs",
+        "graham cracker crumbs",
+        synonyms=("graham crackers", "graham cracker",),
+        allergens=frozenset({Allergen.WHEAT, Allergen.SOY}),
+        density_g_per_ml=0.4,
+    ),
+    _ing(
+        "vanilla",
+        "vanilla extract",
+        synonyms=("vanilla",),
+        density_g_per_ml=0.88,
+    ),
+    _ing(
+        "cinnamon",
+        "cinnamon",
+        synonyms=("ground cinnamon",),
+        density_g_per_ml=0.53,
+    ),
+    _ing(
+        "almond_milk",
+        "almond milk",
+        allergens=frozenset({Allergen.TREE_NUT}),
+        density_g_per_ml=1.02,
+    ),
+    _ing(
+        "avocado",
+        "avocado",
+        synonyms=("avocados",),
+        grams_per_each=200,
+    ),
+    _ing(
+        "blueberry",
+        "blueberries",
+        synonyms=("blueberry",),
+        density_g_per_ml=0.6,
+    ),
+    _ing(
+        "chia_seeds",
+        "chia seeds",
+        synonyms=("chia seed",),
+        density_g_per_ml=0.68,
+    ),
+    _ing(
+        "flax_seeds",
+        "flax seeds",
+        synonyms=("flax seed", "flaxseed", "ground flaxseed",),
+        density_g_per_ml=0.6,
+    ),
+    _ing(
+        "hemp_seeds",
+        "hemp seeds",
+        synonyms=("hemp seed", "hemp hearts",),
+        density_g_per_ml=0.65,
+    ),
+    _ing(
+        "maple_syrup",
+        "maple syrup",
+        density_g_per_ml=1.32,
+    ),
+    # The name doesn't say what these two are made of: record every likely allergen.
+    _ing(
+        "dairy_free_yogurt",
+        "dairy-free yogurt",
+        synonyms=("non-dairy yogurt",),
+        allergens=frozenset({Allergen.MILK, Allergen.SOY, Allergen.TREE_NUT}),
+        density_g_per_ml=1.03,
+    ),
+    _ing(
+        "protein_powder",
+        "protein powder",
+        allergens=frozenset(Allergen) - {Allergen.FISH, Allergen.SHELLFISH, Allergen.SESAME},
+        density_g_per_ml=0.45,
+    ),
 ]
 
 _MEAT = {"chicken_thigh", "shrimp", "ground_beef"}
 _ANIMAL = {"yogurt", "egg", "milk", "butter", "cheese", "parmesan", "cream", "paneer", "honey"}
+# Often or sometimes made with dairy, egg or honey.
+_ANIMAL |= {"cream_cheese", "sour_cream", "skyr", "graham_crumbs", "protein_powder"}
 # Days each usually keeps once home.
 _SHELF_LIFE = {
     "shrimp": 2, "chicken_thigh": 3, "ground_beef": 3, "spinach": 5, "banana": 5, "bread": 5,
@@ -128,6 +222,8 @@ _SHELF_LIFE = {
     "tofu": 7, "milk": 7, "bell_pepper": 8, "paneer": 10, "cream": 10, "yogurt": 14,
     "tortilla": 14, "lemon": 21, "lime": 21, "carrot": 21, "ginger": 21, "egg": 28, "onion": 30,
     "shallot": 30, "potato": 30, "cheese": 30, "garlic": 60,
+    "avocado": 5, "blueberry": 7, "almond_milk": 10, "sour_cream": 14, "skyr": 14,
+    "dairy_free_yogurt": 14, "cream_cheese": 21,
 }  # fmt: skip
 
 
@@ -195,6 +291,21 @@ _PRODUCTS = [
     ("cumin-std", "cumin", "Cumin 2 oz", _q(2, Unit.OZ), "2.49"),
     ("curry-powder-std", "curry_powder", "Curry powder 2 oz", _q(2, Unit.OZ), "2.79"),
     ("mango-std", "mango", "Mango", _q(1, Unit.EACH), "0.99"),
+    ("cream-cheese-std", "cream_cheese", "Cream cheese 8 oz", _q(8, Unit.OZ), "2.29"),
+    ("sour-cream-std", "sour_cream", "Sour cream 16 oz", _q(16, Unit.OZ), "2.49"),
+    ("skyr-std", "skyr", "Plain skyr 24 oz", _q(24, Unit.OZ), "4.99"),
+    ("graham-std", "graham_crumbs", "Graham cracker crumbs 13 oz", _q(13, Unit.OZ), "3.29"),
+    ("vanilla-std", "vanilla", "Vanilla extract 2 fl oz", _q(2, Unit.FL_OZ), "4.99"),
+    ("cinnamon-std", "cinnamon", "Ground cinnamon 2 oz", _q(2, Unit.OZ), "2.29"),
+    ("almond-milk-std", "almond_milk", "Almond milk, half gallon", _q(1.9, Unit.L), "3.29"),
+    ("avocado-std", "avocado", "Avocado", _q(1, Unit.EACH), "1.29"),
+    ("blueberry-std", "blueberry", "Blueberries 1 lb", _q(1, Unit.LB), "4.49"),
+    ("chia-std", "chia_seeds", "Chia seeds 12 oz", _q(12, Unit.OZ), "4.49"),
+    ("flax-std", "flax_seeds", "Flax seeds 1 lb", _q(1, Unit.LB), "2.99"),
+    ("hemp-std", "hemp_seeds", "Hemp seeds 8 oz", _q(8, Unit.OZ), "6.49"),
+    ("maple-std", "maple_syrup", "Maple syrup 12 fl oz", _q(12, Unit.FL_OZ), "6.99"),
+    ("df-yogurt-std", "dairy_free_yogurt", "Dairy-free yogurt 24 oz", _q(24, Unit.OZ), "4.49"),
+    ("protein-std", "protein_powder", "Protein powder 1 lb", _q(1, Unit.LB), "12.99"),
 ]
 
 PRODUCTS = [

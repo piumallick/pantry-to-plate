@@ -21,6 +21,16 @@ class Status(StrEnum):
     REJECTED = "rejected"
 
 
+class Imported(BaseModel):
+    """What a reviewer needs to check a pasted-in recipe."""
+
+    model_config = ConfigDict(frozen=True)
+
+    source_url: str = ""
+    lines: tuple[str, ...] = ()  # the recipe's own ingredient wording
+    warnings: tuple[str, ...] = ()
+
+
 class ReviewItem(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -29,10 +39,13 @@ class ReviewItem(BaseModel):
     takes_sides: bool = False
     status: Status = Status.PENDING
     times_asked: int = 1
+    imported: Imported | None = None  # None: written by the model
 
 
 class ReviewQueue(Protocol):
-    def submit(self, key: str, recipe: Recipe, takes_sides: bool) -> Status:
+    def submit(
+        self, key: str, recipe: Recipe, takes_sides: bool, imported: Imported | None = None
+    ) -> Status:
         """Queue a draft, or count another request for one already there."""
         ...
 

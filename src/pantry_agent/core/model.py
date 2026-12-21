@@ -64,6 +64,28 @@ class DraftRecipe(BaseModel):
     ingredients: tuple[DraftIngredient, ...] = Field(min_length=1, max_length=25)
 
 
+class ReadIngredient(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(min_length=1, max_length=80)
+    amount: float | None = None
+    unit: str = ""
+    essential: bool = True
+    line: str = ""  # the recipe's own words, for the reviewer
+
+
+class ReadRecipe(BaseModel):
+    """A recipe as the model read it from pasted text. Not trusted either."""
+
+    model_config = ConfigDict(frozen=True)
+
+    title: str = Field(min_length=1, max_length=200)
+    servings: int = Field(ge=1, le=12)
+    time_min: int = Field(ge=1, le=600)
+    takes_sides: bool = False
+    ingredients: tuple[ReadIngredient, ...] = Field(min_length=1, max_length=25)
+
+
 class ModelError(RuntimeError):
     """The model couldn't be reached or gave something unusable."""
 
@@ -79,6 +101,10 @@ class ModelClient(Protocol):
     def explain(self, facts: dict) -> str: ...
     def write_recipe(self, dish: str, known_names: list[str]) -> DraftRecipe | None:
         """A recipe for the dish, or None if it can't be made from the known ingredients."""
+        ...
+
+    def read_recipe(self, text: str, known_names: list[str]) -> ReadRecipe | None:
+        """The recipe in pasted text, or None if there isn't one."""
         ...
 
     def identify(self, image: bytes, known_names: list[str]) -> list[str]:

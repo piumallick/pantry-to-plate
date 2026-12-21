@@ -159,3 +159,15 @@ def test_a_missing_item_can_be_reported(client):
     assert client.post(url, json=good, headers=headers()).status_code == 204
     assert client.post(url, json=good | {"sku": "nope"}, headers=headers()).status_code == 404
     assert client.post(url, json=good).status_code == 401
+
+
+def test_importing_needs_a_link_that_is_a_web_address():
+    from pantry_agent.adapters.http.main import build_app
+
+    api = TestClient(build_app({"PANTRY_DEV": "1"}))
+    headers = {"X-Edge-Key": "local-development-key", "X-Customer-Ref": "tester"}
+    body = {"text": "Toast: bread and butter, toasted.", "source_url": "javascript:alert(1)"}
+    assert api.post("/api/v1/recipes/import", json=body, headers=headers).status_code == 422
+    body["source_url"] = ""
+    reply = api.post("/api/v1/recipes/import", json=body, headers=headers)
+    assert reply.json()["status"] == "unavailable"  # the stand-in model can't read recipes

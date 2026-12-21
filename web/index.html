@@ -17,6 +17,7 @@
     <div class="top-actions">
       <label class="field">Starting from <select id="location"></select></label>
       <button id="theme" class="ghost" type="button">Light / dark</button>
+      <button id="import" class="ghost" type="button">Add a recipe</button>
       <button id="settings" class="ghost" type="button">Allergies &amp; diet</button>
       <button id="reset" class="ghost" type="button">New chat</button>
       <button id="erase" class="ghost" type="button">Delete my data</button>
@@ -68,6 +69,22 @@
       <div class="dialog-actions">
         <button value="no" formnovalidate>Cancel</button>
         <button value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="import-recipe" aria-labelledby="import-title">
+    <form id="import-form" method="dialog">
+      <h2 id="import-title">Add a recipe</h2>
+      <label class="stack">Paste the recipe, with its ingredients
+        <textarea name="text" rows="10" minlength="20" maxlength="8000" required></textarea>
+      </label>
+      <label class="stack">Source link (optional)
+        <input name="source_url" type="text" maxlength="500" pattern="https?://\S+" placeholder="https://">
+      </label>
+      <p class="meta">Only the ingredients are kept, and it is reviewed before it's suggested. The text is sent to the AI model.</p>
+      <div class="dialog-actions">
+        <button value="no" formnovalidate>Cancel</button>
+        <button value="add" class="primary">Add</button>
       </div>
     </form>
   </dialog>

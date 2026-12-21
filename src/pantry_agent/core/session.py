@@ -24,6 +24,7 @@ from pantry_agent.core.ports import (
     TurnLock,
     UserProfile,
 )
+from pantry_agent.core.recipe_import import ImportResult, import_recipe
 from pantry_agent.core.ui.composers import ALL_CATALOGS, fallback_text, transition
 from pantry_agent.core.ui.maps import MapDrawer, schematic
 
@@ -283,6 +284,10 @@ class AgentSession:
         profile = self.get_profile(customer_ref).model_copy(update=changes)
         self._ports.profiles.save(customer_ref, profile)
         return profile
+
+    def import_recipe(self, text: str, source_url: str = "") -> ImportResult:
+        """Queue a pasted recipe for review."""
+        return import_recipe(self._model, self._ports, text, source_url)
 
     def report_not_found(self, customer_ref: str, store_id: str, sku: str) -> bool:
         """False if we sell no such product. Stock estimates and staff reports use these."""

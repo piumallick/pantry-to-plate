@@ -190,3 +190,6 @@ dialog img { margin-bottom: .75rem; }
 .panel .shelf { list-style: none; padding: 0; }
 .panel .shelf li { display: flex; justify-content: space-between; gap: .5rem; align-items: center; margin-bottom: .3rem; }
 .panel .shelf button { font-size: .75rem; flex: none; }
+.stack { display: block; margin-bottom: .75rem; }
+.stack textarea, .stack input { display: block; width: 100%; box-sizing: border-box; margin-top: .25rem; }
+#import-recipe { width: min(34rem, 92vw); max-width: none; }

@@ -445,6 +445,22 @@ $("preferences").addEventListener("close", async () => {
   reset();  // screens already shown were built with the old settings
   add(bubble("agent", "Saved. I'll only suggest food that fits."));
 });
+$("import").addEventListener("click", () => {
+  if (busy) return;
+  $("import-recipe").returnValue = "no";
+  $("import-recipe").showModal();
+});
+$("import-recipe").addEventListener("close", async () => {
+  if ($("import-recipe").returnValue !== "add") return;
+  const form = $("import-form").elements;
+  const waiting = add(bubble("agent", "Reading your recipe..."));
+  const response = await api("recipes/import", "POST", { text: form.text.value, source_url: form.source_url.value.trim() });
+  waiting.remove();
+  if (!response) return add(bubble("agent error", "I couldn't add that. Your text is still in the form."));
+  const { status, message } = await response.json();
+  add(bubble("agent", message));
+  if (status === "queued") $("import-form").reset();  // otherwise keep it, to fix and retry
+});
 $("theme").addEventListener("click", () => {
   const dark = getComputedStyle(document.documentElement).colorScheme === "dark";
   document.documentElement.dataset.theme = dark ? "light" : "dark";

@@ -10,7 +10,13 @@ import re
 
 from pantry_agent.core.domain.ingredients import Allergen, Diet
 from pantry_agent.core.explain import template
-from pantry_agent.core.model import DraftIngredient, DraftRecipe, ParsedItem, ParsedMessage
+from pantry_agent.core.model import (
+    DraftIngredient,
+    DraftRecipe,
+    ModelError,
+    ParsedItem,
+    ParsedMessage,
+)
 
 
 def _named_dish(text: str) -> str:
@@ -98,6 +104,9 @@ def _preferences(text: str) -> tuple[dict, str]:
 
 
 class ScriptedModel:
+    def read_recipe(self, text, known_names):
+        raise ModelError("importing needs a real model")
+
     def write_recipe(self, dish: str, known_names: list[str]) -> DraftRecipe | None:
         if dish not in _CANNED:
             return None

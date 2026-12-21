@@ -1,4 +1,4 @@
-"""Review AI-written recipes.
+"""Review AI-written and pasted-in recipes.
 
     python -m pantry_agent.adapters.review_cli list
     python -m pantry_agent.adapters.review_cli approve "<key>"
@@ -69,6 +69,11 @@ def run(argv: list[str], queue: ReviewQueue) -> int:
             f" · sides {'yes' if item.takes_sides else 'no'}"
         )
         print(f"  allergens: {', '.join(allergens) or 'none listed'}")
+        if pasted := item.imported:
+            print(f"  pasted in; source: {pasted.source_url or 'not given'}")
+            for warning in pasted.warnings:
+                print(f"  WARNING: {warning}")
+            print("  the recipe's own words: " + " | ".join(pasted.lines))
         for line in recipe.ingredients:
             amount = f"{line.quantity} " if line.quantity else ""
             print(f"    {amount}{ontology[line.ingredient_id].name}".replace(" each ", " "))
