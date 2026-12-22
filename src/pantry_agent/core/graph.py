@@ -375,6 +375,10 @@ def build_graph(deps: Deps, checkpointer: Any):
         denied = [d for d in state.get("denied", []) if d not in had]
         return Command(goto=next_node, update={"denied": denied})
 
+    def household(state: State) -> int | None:
+        """How many people this customer cooks for, if they have said."""
+        return mine(state).profiles.get(state["customer_ref"]).household_size
+
     def suggest(state: State) -> Command:
         customer, limit = state["customer_ref"], state.get("max_time_min")
         if state.get("meals_wanted"):
@@ -385,7 +389,10 @@ def build_graph(deps: Deps, checkpointer: Any):
             if not matches:
                 reply = "I don't have dinners that fit."
                 return Command(goto=END, update=FORGET_CHOICES | {"reply": reply})
-            cards = [views.recipe_card(m, ports.catalog.ontology()) for m in matches]
+            cards = [
+                views.recipe_card(m, ports.catalog.ontology(), cooking_for=household(state))
+                for m in matches
+            ]
             return Command(goto="pick_meals", update=FORGET_CHOICES | {"recipes": cards})
         found = search_recipes(mine(state), state.get("craving", ""))
         narrow = found  # the recipe ids the search or a named dish limits us to
@@ -458,11 +465,15 @@ def build_graph(deps: Deps, checkpointer: Any):
             track(state, "no_recipe_fits")
             reply = "I don't have a recipe that fits."
             return Command(goto=END, update=FORGET_CHOICES | {"reply": reply})
-        cards = [views.recipe_card(m, ontology) for m in matches]
+        cards = [views.recipe_card(m, ontology, cooking_for=household(state)) for m in matches]
         held = {}
         by_ai = withheld is not None and imported is None
         for match, adaptation in rewritten:
-            cards.append(views.recipe_card(match, ontology, adaptation, ai_written=by_ai))
+            cards.append(
+                views.recipe_card(
+                    match, ontology, adaptation, ai_written=by_ai, cooking_for=household(state)
+                )
+            )
             held[match.recipe.id] = views.adapted_entry(match.recipe, adaptation)
         update = FORGET_CHOICES | {
             "recipes": cards,

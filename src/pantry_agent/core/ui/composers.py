@@ -158,11 +158,23 @@ def _image(component_id: str) -> dict:
     )
 
 
-def _method(steps: list[str]) -> list[dict]:
+def _method(steps: list[str], servings: int | None = None, cooking_for: int | None = None):
     if not steps:
         return [{"text": "No method yet: only the ingredients were written."}]
     numbered = [{"text": f"{n}. {step}"} for n, step in enumerate(steps, 1)]
-    return [*numbered, {"text": "Written for 4 servings."}]
+    note = f"Written for {servings or 4} servings."
+    if cooking_for and servings and cooking_for != servings:
+        note += f" You cook for {cooking_for}: the shopping list is scaled, so adjust amounts here."
+    return [*numbered, {"text": note}]
+
+
+def _serves(row: dict) -> str:
+    text = f"{row['time_min']} min"
+    if row.get("servings"):
+        text += f" · serves {row['servings']}"
+    if row.get("cooking_for") and row["cooking_for"] != row.get("servings"):
+        text += f" · shopping scaled to {row['cooking_for']}"
+    return text
 
 
 def _status(row: dict) -> str:
@@ -195,9 +207,11 @@ def _recipes(screen: dict, custom: bool):
                 else _BADGES.get(row.get("source"), ""),
                 "credit_text": f"Source: {row['credit']}" if row.get("credit") else "",
                 "swaps_text": "Changes: " + "; ".join(row["swaps"]) if row.get("swaps") else "",
-                "time": f"{row['time_min']} min",
+                "time": _serves(row),
                 "status": _status(row),
-                "method": _method(row.get("steps", [])),
+                "method": _method(
+                    row.get("steps", []), row.get("servings"), row.get("cooking_for")
+                ),
                 "ingredients_text": "\n".join(f"• {i}" for i in row.get("ingredients", [])),
             }
             for row in screen["recipes"]

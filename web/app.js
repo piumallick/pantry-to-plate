@@ -73,10 +73,10 @@ function route(option) {
     stops.map((stop) => h("li", { class: stop === "Home" || stop === "Your door" ? "home" : "" }, stop)));
 }
 
-function method({ title, steps }) {
+function method({ title, steps, servings }) {
   return h("details", {}, h("summary", {}, `How to make ${title}`),
     steps.length ? h("ol", {}, steps.map((s) => h("li", {}, s))) : h("p", { class: "meta" }, "No method yet."),
-    steps.length > 0 && h("p", { class: "meta" }, "Written for 4 servings."));
+    steps.length > 0 && h("p", { class: "meta" }, `Written for ${servings ?? 4} servings.`));
 }
 
 // Lets a shopper say an item wasn't on the shelf, so the store can restock and we guess better.
@@ -147,11 +147,11 @@ function remember(action, data, reply) {
   } else if (action.name === "pick_recipe") {
     const found = data.recipes.find((r) => r.id === action.context.recipe_id);
     const chosen = found && { ...found, method_steps: found.steps ?? [] };
-    const methods = chosen ? [{ title: chosen.title, steps: chosen.method_steps }] : [];
+    const methods = chosen ? [{ title: chosen.title, steps: chosen.method_steps, servings: chosen.servings }] : [];
     plan = { ...plan, recipe: chosen?.title, image: chosen?.image, sides: [], methods, option: null, order: null };
   } else if (action.name === "plan_meals") {
     const chosen = action.context.meals.filter((m) => m.chosen);
-    const methods = chosen.map((m) => ({ title: m.title, steps: m.steps }));
+    const methods = chosen.map((m) => ({ title: m.title, steps: m.steps, servings: m.servings }));
     plan = { ...plan, recipe: chosen.map((m) => m.title).join(", "), image: null, sides: [], methods, option: null, order: null };
   } else if (action.name === "choose_sides") {
     const chosen = action.context.sides.filter((s) => s.chosen);

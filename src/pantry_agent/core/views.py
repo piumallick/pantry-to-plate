@@ -25,18 +25,27 @@ def pantry_row(ingredient_id: str, name: str, amount: float | None, unit: Unit |
     }
 
 
+def _scaled(quantity, scale: float):
+    if scale == 1.0:
+        return quantity
+    return quantity.model_copy(update={"amount": round(quantity.amount * scale, 2)})
+
+
 def recipe_card(
     match: RecipeMatch,
     ontology: Ontology,
     adaptation: Adaptation | None = None,
     *,
     ai_written: bool = False,
+    cooking_for: int | None = None,
 ) -> dict:
     card = {
         "id": match.recipe.id,
         "title": match.recipe.title,
         "image": match.recipe.image,
         "time_min": match.recipe.time_min,
+        "servings": match.recipe.servings,  # what the method is written for
+        "cooking_for": cooking_for,  # the household; the shopping list is scaled to it
         "coverage": round(match.gap.coverage, 2),
         "to_buy": len(match.gap.to_buy),
         "source": match.recipe.source.value,
@@ -54,8 +63,11 @@ def recipe_card(
         RecipeSource.COLLECTION,
     ):
         # Shown so the user can judge what the model wrote, or what was swapped.
+        scale = cooking_for / match.recipe.servings if cooking_for else 1.0
         card["ingredients"] = [
-            f"{line.quantity} {ontology[line.ingredient_id].name}".replace(" each ", " ")
+            f"{_scaled(line.quantity, scale)} {ontology[line.ingredient_id].name}".replace(
+                " each ", " "
+            )
             if line.quantity
             else ontology[line.ingredient_id].name
             for line in match.recipe.ingredients

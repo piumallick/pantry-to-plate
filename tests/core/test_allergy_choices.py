@@ -525,3 +525,37 @@ def test_a_collection_dish_held_back_by_an_allergy_says_where_it_came_from():
     (card,) = [r for r in chat.screen["recipes"] if r["title"] == "Pancakes (adapted)"]
     assert not card["ai_written"]
     assert "Pancakes" not in [r["title"] for r in chat.screen["recipes"]]
+
+
+# --- servings: what the method is written for, and what the customer cooks for ---
+
+
+def test_cards_say_how_many_the_method_serves_and_what_shopping_is_scaled_to():
+    from pantry_agent.core.ui.composers import _method, _serves
+
+    row = {"time_min": 30, "servings": 4, "cooking_for": 2}
+    assert _serves(row) == "30 min · serves 4 · shopping scaled to 2"
+    assert _serves({"time_min": 30, "servings": 4, "cooking_for": 4}) == "30 min · serves 4"
+    assert _serves({"time_min": 30, "servings": 4, "cooking_for": None}) == "30 min · serves 4"
+    note = _method(["Boil."], 6, 2)[-1]["text"]
+    assert note.startswith("Written for 6 servings.") and "cook for 2" in note
+    assert _method(["Boil."], 4, 4)[-1]["text"] == "Written for 4 servings."
+
+
+def test_amounts_listed_for_an_ai_dish_are_scaled_to_the_household():
+    from pantry_agent.core import views
+    from pantry_agent.core.domain.recipes import RecipeSource
+    from pantry_agent.core.service import suggest_recipes
+
+    ports = sample_ports()
+    ports.profiles.save("c1", UserProfile(household_size=2))
+    base = next(r for r in ports.recipes.all() if r.servings == 4 and not r.is_side)
+    dish = base.model_copy(update={"source": RecipeSource.GENERATED, "id": "rcp:ai_x"})
+    [match] = suggest_recipes(ports, "c1", recipes=[dish])
+    ontology = ports.catalog.ontology()
+    full = views.recipe_card(match, ontology)["ingredients"]
+    half = views.recipe_card(match, ontology, cooking_for=2)
+    first = next(line for line in dish.ingredients if line.quantity)
+    assert half["servings"] == 4 and half["cooking_for"] == 2
+    assert half["ingredients"] != full
+    assert str(first.quantity.amount / 2).rstrip("0").rstrip(".") in " ".join(half["ingredients"])
