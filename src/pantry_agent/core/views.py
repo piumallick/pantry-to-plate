@@ -46,7 +46,13 @@ def recipe_card(
     if adaptation:
         card["swaps"] = swap_texts(adaptation.swaps, ontology)
         card["ai_written"] = ai_written  # the dish the swaps were made to was written by AI
-    if match.recipe.source in (RecipeSource.GENERATED, RecipeSource.ADAPTED):
+    if match.recipe.credit:
+        card["credit"] = match.recipe.credit
+    if match.recipe.source in (
+        RecipeSource.GENERATED,
+        RecipeSource.ADAPTED,
+        RecipeSource.COLLECTION,
+    ):
         # Shown so the user can judge what the model wrote, or what was swapped.
         card["ingredients"] = [
             f"{line.quantity} {ontology[line.ingredient_id].name}".replace(" each ", " ")

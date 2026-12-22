@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pantry_agent.core.domain.ingredients import Allergen
 from pantry_agent.core.domain.ontology import Ontology, lineage
 from pantry_agent.core.domain.quantities import Unit, UnknownUnitError
+from pantry_agent.core.domain.recipes import Recipe
 from pantry_agent.core.model import (
     DraftIngredient,
     DraftRecipe,
@@ -65,29 +66,10 @@ class ImportResult:
 
 def import_recipe(model: ModelClient, ports: Ports, text: str, source_url: str) -> ImportResult:
     ontology = ports.catalog.ontology()
-    ids_by_name = {n.lower(): i.id for i in ontology.values() for n in (i.name, *i.synonyms)}
-    try:
-        read = model.read_recipe(text[:MAX_CHARS], sorted(ids_by_name))
-    except ModelError:
-        return ImportResult("unavailable", "I couldn't read that just now. Please try again.")
-    if read is None:
-        return ImportResult("not_a_recipe", "I couldn't find a recipe with ingredients in that.")
-    bought = tuple(i for i in read.ingredients if i.name.lower() not in _WATER)
-    if not bought:
-        return ImportResult("not_a_recipe", "I couldn't find a recipe with ingredients in that.")
-    read = read.model_copy(update={"ingredients": bought})
-
-    unknown = sorted({i.name for i in read.ingredients if i.name.lower() not in ids_by_name})
-    if unknown:
-        return ImportResult(
-            "unknown_ingredients",
-            f"I can't add {read.title} yet. I don't stock or know the allergens of: "
-            f"{', '.join(unknown)}.",
-        )
-    recipe = checked(_draft(read, ids_by_name), ids_by_name)
-    if recipe is None:
-        return ImportResult("not_a_recipe", "I couldn't turn that into a recipe.")
-
+    got = read_known(model, ontology, text)
+    if isinstance(got, ImportResult):
+        return got
+    read, recipe, _ = got
     key = dish_key(recipe.title)
     queued = [i for status in Status for i in ports.review.items(status)]
     held = any(i.key == key for i in queued)
@@ -102,6 +84,34 @@ def import_recipe(model: ModelClient, ports: Ports, text: str, source_url: str) 
     return ImportResult(
         "queued", f"Added {recipe.title} for review. It will be suggested once it's approved."
     )
+
+
+def read_known(
+    model: ModelClient, ontology: Ontology, text: str
+) -> tuple[ReadRecipe, Recipe, Mapping[str, str]] | ImportResult:
+    """The text read as a recipe whose every ingredient we know, or why it can't be."""
+    ids_by_name = {n.lower(): i.id for i in ontology.values() for n in (i.name, *i.synonyms)}
+    try:
+        read = model.read_recipe(text[:MAX_CHARS], sorted(ids_by_name))
+    except ModelError:
+        return ImportResult("unavailable", "I couldn't read that just now. Please try again.")
+    if read is None:
+        return ImportResult("not_a_recipe", "I couldn't find a recipe with ingredients in that.")
+    bought = tuple(i for i in read.ingredients if i.name.lower() not in _WATER)
+    if not bought:
+        return ImportResult("not_a_recipe", "I couldn't find a recipe with ingredients in that.")
+    read = read.model_copy(update={"ingredients": bought})
+    unknown = sorted({i.name for i in read.ingredients if i.name.lower() not in ids_by_name})
+    if unknown:
+        return ImportResult(
+            "unknown_ingredients",
+            f"I can't add {read.title} yet. I don't stock or know the allergens of: "
+            f"{', '.join(unknown)}.",
+        )
+    recipe = checked(_draft(read, ids_by_name), ids_by_name)
+    if recipe is None:
+        return ImportResult("not_a_recipe", "I couldn't turn that into a recipe.")
+    return read, recipe, ids_by_name
 
 
 def _draft(read: ReadRecipe, ids_by_name: Mapping[str, str]) -> DraftRecipe:

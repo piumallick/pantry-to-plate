@@ -172,7 +172,11 @@ def _status(row: dict) -> str:
     return text
 
 
-_BADGES = {"generated": "AI-written", "adapted": "Adapted for your allergy"}
+_BADGES = {
+    "generated": "AI-written",
+    "adapted": "Adapted for your allergy",
+    "collection": "From a recipe collection",
+}
 
 
 def _recipes(screen: dict, custom: bool):
@@ -189,6 +193,7 @@ def _recipes(screen: dict, custom: bool):
                 "badge": "AI-written, adapted for your allergy"
                 if row.get("ai_written")
                 else _BADGES.get(row.get("source"), ""),
+                "credit_text": f"Source: {row['credit']}" if row.get("credit") else "",
                 "swaps_text": "Changes: " + "; ".join(row["swaps"]) if row.get("swaps") else "",
                 "time": f"{row['time_min']} min",
                 "status": _status(row),
@@ -211,6 +216,7 @@ def _recipes(screen: dict, custom: bool):
                 "recipeTime",
                 "recipeStatus",
                 "recipeSwaps",
+                "recipeCredit",
                 "recipeIngredients",
                 "recipeMethod",
                 "cook",
@@ -222,6 +228,7 @@ def _recipes(screen: dict, custom: bool):
         _text("recipeTime", _bind("time"), variant="caption"),
         _text("recipeStatus", _bind("status"), variant="caption"),
         _text("recipeSwaps", _bind("swaps_text"), variant="caption"),
+        _text("recipeCredit", _bind("credit_text"), variant="caption"),
         _text("recipeIngredients", _bind("ingredients_text"), variant="caption"),
         _c("recipeMethod", "Modal", trigger="methodLabel", content="methodList"),
         _text("methodLabel", "How to make it"),
@@ -245,8 +252,8 @@ def _recipes(screen: dict, custom: bool):
     title, craving = "What would you like to cook?", screen.get("craving", "")
     if withheld := screen.get("withheld"):
         title = (
-            f"AI wrote {withheld['title']}, but it contains {withheld['allergens']}, "
-            "which you avoid."
+            f"{withheld.get('by', 'AI')} wrote {withheld['title']}, but it contains "
+            f"{withheld['allergens']}, which you avoid."
         )
         title += (
             " Here is a version with swaps, or other ideas."
@@ -255,6 +262,8 @@ def _recipes(screen: dict, custom: bool):
         )
     elif screen.get("missed"):
         title = f"I couldn't find “{craving}”. How about one of these?"
+    elif any(r.get("source") == "collection" for r in screen["recipes"]):
+        title = "That one isn't in our recipes. A recipe collection has it; check the ingredients."
     elif any(r.get("source") == "generated" for r in screen["recipes"]):
         title = "That one isn't in our recipes, so AI wrote it. Check the ingredients."
     elif craving:

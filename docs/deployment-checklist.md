@@ -136,6 +136,23 @@ The sample stores are around Chicago, so keep that location.
 **Check:** "cook something with rice" lists rice dishes first; the app logs show no "Recipe search
 failed" warning. The package calls, the table property and the permissions are untested.
 
+## 5c. Licensed recipe collection (optional, off by default, not yet run)
+
+Lets a named dish we don't hold be found in an outside recipe collection you loaded, before the
+AI writes one. It never fetches from the web.
+
+- [ ] Read the dataset's licence and terms first; many are research-only or forbid showing the
+      recipes to customers. Keep its name, licence and link in the table
+- [ ] Load a table with columns `recipe_id, title, text, source, license, url`; set the names at
+      the top of `deploy/databricks/collection_index.py` and run it in a notebook
+- [ ] Add the index as an app resource (can select), uncomment `PANTRY_COLLECTION_INDEX` in
+      `app.yaml`, redeploy
+
+**Check:** ask for a dish that is in the collection but not in our recipes; the card says "From a
+recipe collection" with the source and licence, and it appears in the review queue with the link.
+Dishes with an ingredient we don't list are skipped; the AI's version is written instead.
+Untested on a workspace: the index columns, permissions and package calls.
+
 ## 6. The front door (API Management)
 
 - [ ] Create API Management (**not** the Consumption tier)

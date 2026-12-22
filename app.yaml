@@ -30,3 +30,6 @@ env:
   # Optional: recipe search by meaning. Add the index as an app resource, then uncomment.
   # - name: PANTRY_SEARCH_INDEX
   #   valueFrom: vector-search-index
+  # Optional, off by default: a licensed recipe collection (docs/deployment-checklist.md, 5c).
+  # - name: PANTRY_COLLECTION_INDEX
+  #   valueFrom: collection-index

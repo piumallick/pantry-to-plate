@@ -23,6 +23,9 @@ on stand-ins.
     PANTRY_EVENTS_FILE         local development only: what customers did, for events_report
     PANTRY_PROFILE_FILE        local development only: saved preferences (.profiles.json)
     PANTRY_SEARCH_INDEX        optional: AI Search index for recipes (catalog.schema.name)
+    PANTRY_COLLECTION_INDEX    optional, off by default: AI Search index of a licensed recipe
+                               collection you loaded (catalog.schema.name); searched for a
+                               named dish we don't hold, before the AI writes one
     PANTRY_A2A_URL             optional: public address of /a2a; setting it turns A2A on
     PANTRY_SERVE_WEB           "1": on Databricks Apps, serve the web page from the app
                                itself, with the signed-in workspace user as the customer
@@ -91,6 +94,11 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
         ports = replace(ports, search=AISearchRecipes.from_env(env))
     elif not dev:
         ports = replace(ports, search=None)  # optional; never the stand-in
+
+    if env.get("PANTRY_COLLECTION_INDEX"):  # off unless a licensed collection is set up
+        from pantry_agent.adapters.databricks.external_recipes import AISearchCollection
+
+        ports = replace(ports, collection=AISearchCollection.from_env(env))
 
     if env.get("PANTRY_DB_CONNINFO") or not dev:
         from pantry_agent.adapters.databricks import lakebase

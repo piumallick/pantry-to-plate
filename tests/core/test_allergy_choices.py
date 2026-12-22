@@ -382,7 +382,7 @@ def pancake_chat(log=None, review=None):
 def test_a_held_back_ai_dish_says_why_and_offers_a_version_with_swaps():
     chat = pancake_chat()
     assert chat.surface == "RecipeCardList"
-    assert chat.screen["withheld"] == {"title": "Pancakes", "allergens": "milk"}
+    assert chat.screen["withheld"] == {"title": "Pancakes", "allergens": "milk", "by": "AI"}
     (card,) = [r for r in chat.screen["recipes"] if r["title"] == "Pancakes (adapted)"]
     assert card["ai_written"] and card["swaps"] == [
         "milk → coconut milk",
@@ -459,3 +459,69 @@ def test_an_ai_dish_that_only_a_diet_rules_out_is_not_called_an_allergy_problem(
     chat.deps.ports.profiles.save("c1", UserProfile(diet="vegan"))
     chat.say("I want to make pancakes")
     assert not chat.screen.get("withheld")
+
+
+# --- a dish found in a licensed recipe collection ---
+
+
+class ReadsPancakes:
+    """The scripted model, plus a reading of the collection's pancake recipe."""
+
+    def __init__(self, inner):
+        self._inner = inner
+
+    def read_recipe(self, text, known_names):
+        from pantry_agent.core.model import ReadIngredient, ReadRecipe
+
+        lines = ("milk", "egg", "flour")
+        return ReadRecipe(
+            title="Pancakes",
+            servings=4,
+            time_min=20,
+            ingredients=tuple(ReadIngredient(name=n, line=n) for n in lines),
+        )
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+class OneRecipe:
+    def search(self, text, limit):
+        from pantry_agent.core.ports import CollectionRecipe
+
+        return [
+            CollectionRecipe(
+                title="Pancakes",
+                text="Pancakes. milk, egg, flour",
+                source="Open Recipes",
+                license="CC BY 4.0",
+                url="https://example.com/pancakes",
+            )
+        ]
+
+
+def collection_chat(*, allergic):
+    chat = Chat()
+    ports = replace(chat.deps.ports, audit=MemoryAuditLog(), review=None, collection=OneRecipe())
+    if allergic:
+        ports.profiles.save("c1", UserProfile(avoid=MILK))
+    chat.deps = replace(chat.deps, ports=ports, model=ReadsPancakes(chat.deps.model))
+    chat.graph = build_graph(chat.deps, InMemorySaver())
+    chat.say("I want to make pancakes")
+    return chat
+
+
+def test_a_collection_dish_is_shown_with_its_source_and_licence():
+    chat = collection_chat(allergic=False)
+    (card,) = [r for r in chat.screen["recipes"] if r["title"] == "Pancakes"]
+    assert card["source"] == "collection"
+    assert "Open Recipes" in card["credit"] and "CC BY 4.0" in card["credit"]
+    assert card["ingredients"]  # so the customer can check them
+
+
+def test_a_collection_dish_held_back_by_an_allergy_says_where_it_came_from():
+    chat = collection_chat(allergic=True)
+    assert chat.screen["withheld"]["by"] == "The recipe collection"
+    (card,) = [r for r in chat.screen["recipes"] if r["title"] == "Pancakes (adapted)"]
+    assert not card["ai_written"]
+    assert "Pancakes" not in [r["title"] for r in chat.screen["recipes"]]

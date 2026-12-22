@@ -92,6 +92,13 @@ restart the app and the conversation is still there (Lakebase).
 - [ ] Add the index to the app as a resource (can select), uncomment
       `PANTRY_SEARCH_INDEX` in `app.yaml`, redeploy
 
+## 6. Optional: a licensed recipe collection (not yet run)
+
+- [ ] Load a licensed recipe table, set the names in `deploy/databricks/collection_index.py`,
+      run it, then set `PANTRY_COLLECTION_INDEX` in `app.yaml`. See section 5c of
+      `docs/deployment-checklist.md`. AI Search is inside Databricks, so the Free Edition's
+      outbound-internet limits don't matter here.
+
 ## Demo-day checklist
 
 - [ ] Restart the app first: Free Edition apps stop 24 hours after their last

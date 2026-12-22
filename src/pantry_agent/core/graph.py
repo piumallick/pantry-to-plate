@@ -37,6 +37,7 @@ from pydantic import ValidationError
 
 from pantry_agent.core import audit as audit_log
 from pantry_agent.core import preferences, views
+from pantry_agent.core.collection import find_in_collection
 from pantry_agent.core.domain.gap import GapStatus
 from pantry_agent.core.domain.ingredients import Allergen
 from pantry_agent.core.domain.pantry import PantryItem, PantrySource
@@ -393,6 +394,7 @@ def build_graph(deps: Deps, checkpointer: Any):
         if missed:  # say so, and show what we do have
             matches = suggest_recipes(mine(state), customer, max_time_min=limit)
         written, takes_sides, withheld, said = None, False, None, {}
+        imported = None
         if dish := state.get("dish", ""):
             fitting = [r.id for r in ports.recipes.all() if title_fits(dish, r.title)]
             if fitting:  # we hold it, perhaps under a slightly different name
@@ -404,7 +406,12 @@ def build_graph(deps: Deps, checkpointer: Any):
             else:
                 # A search can return its nearest guess; that isn't the dish they named.
                 missed = True
-                if draft := write_recipe(deps.model, dish, names()):
+                draft = None
+                if collected := find_in_collection(deps.model, ports, dish):
+                    imported = collected.imported
+                    draft = collected.recipe, collected.takes_sides
+                draft = draft or write_recipe(deps.model, dish, names())
+                if draft:
                     recipe, sides_suit = draft
                     # The same allergy and time rules as for any recipe.
                     safe = suggest_recipes(
@@ -412,7 +419,7 @@ def build_graph(deps: Deps, checkpointer: Any):
                     )
                     rejected = False
                     if ports.review:
-                        status = ports.review.submit(dish_key(dish), recipe, sides_suit)
+                        status = ports.review.submit(dish_key(dish), recipe, sides_suit, imported)
                         rejected = status is Status.REJECTED
                         if rejected:
                             safe = []
@@ -430,7 +437,11 @@ def build_graph(deps: Deps, checkpointer: Any):
                         # with swaps, and keep it so the customer may choose to ignore the allergy.
                         withheld, takes_sides = recipe, sides_suit
                         said = [a.value.replace("_", " ") for a in found_allergens]
-                        said = {"title": recipe.title, "allergens": ", ".join(said)}
+                        said = {
+                            "title": recipe.title,
+                            "allergens": ", ".join(said),
+                            "by": "AI" if imported is None else "The recipe collection",
+                        }
         ontology = ports.catalog.ontology()
         rewritten, hidden = [], []
         if withheld is not None:  # the dish they asked for, and nothing else, is what is hidden
@@ -449,10 +460,9 @@ def build_graph(deps: Deps, checkpointer: Any):
             return Command(goto=END, update=FORGET_CHOICES | {"reply": reply})
         cards = [views.recipe_card(m, ontology) for m in matches]
         held = {}
+        by_ai = withheld is not None and imported is None
         for match, adaptation in rewritten:
-            cards.append(
-                views.recipe_card(match, ontology, adaptation, ai_written=withheld is not None)
-            )
+            cards.append(views.recipe_card(match, ontology, adaptation, ai_written=by_ai))
             held[match.recipe.id] = views.adapted_entry(match.recipe, adaptation)
         update = FORGET_CHOICES | {
             "recipes": cards,

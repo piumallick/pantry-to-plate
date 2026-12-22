@@ -27,6 +27,7 @@ class Imported(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     source_url: str = ""
+    from_collection: str = ""  # the collection it was found in, when no one pasted it
     lines: tuple[str, ...] = ()  # the recipe's own ingredient wording
     warnings: tuple[str, ...] = ()
 

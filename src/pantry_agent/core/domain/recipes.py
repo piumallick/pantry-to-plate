@@ -13,6 +13,7 @@ class RecipeSource(StrEnum):
     CURATED = "curated"
     ADAPTED = "adapted"  # curated recipe changed by the model
     GENERATED = "generated"  # written by the model
+    COLLECTION = "collection"  # from a licensed recipe collection, ingredients checked
 
 
 class RecipeIngredient(BaseModel):
@@ -34,6 +35,8 @@ class Recipe(BaseModel):
     time_min: int = Field(gt=0)
     ingredients: tuple[RecipeIngredient, ...] = Field(min_length=1)
     source: RecipeSource = RecipeSource.CURATED
+    # Who the recipe came from, when it is someone else's: name, licence and link.
+    credit: str = ""
     # Sides are offered alongside a main dish, not suggested as dinner.
     is_side: bool = False
     # Where to fetch a picture: a path the web app serves, or the retailer's own URL.

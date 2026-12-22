@@ -622,3 +622,19 @@ don't offer swaps or the override. Sides stay filtered by the allergy. The swaps
 data. The Lakebase table is tested on a local Postgres only; whether to offer the override at
 all is a privacy, legal and food-safety decision.
 
+## Step 31: a licensed recipe collection (optional, off by default)
+
+When a named dish isn't in our recipes, the app can look in a recipe collection you loaded into
+Databricks AI Search before asking the AI to write it. Nothing changes unless
+`PANTRY_COLLECTION_INDEX` is set.
+
+- A match must really be the dish named (same title test as for our own recipes).
+- The model only reads the ingredients out (as for a pasted recipe); every ingredient must be on
+  our list, or the match is skipped and the AI writes the dish as before.
+- It goes to the review queue with its link and collection name, and the same allergy, diet and
+  time rules apply, including swaps and the guarded override. The card is labelled "From a recipe
+  collection" with the source and licence, and shows the ingredients to check.
+- `deploy/databricks/collection_index.py` builds the index from a table you supply. Choosing the
+  dataset and checking its licence is yours to do; none is bundled or assumed.
+
+**Checked.** Tests with a fake index and model. **Not run** against Databricks.

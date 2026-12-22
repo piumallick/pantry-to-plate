@@ -100,6 +100,23 @@ class RecipeSearch(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class CollectionRecipe:
+    """A recipe from an outside, licensed collection, as plain text for the model to read."""
+
+    title: str
+    text: str  # title, ingredient lines and, if the licence allows, the method
+    source: str = ""  # the collection's name
+    license: str = ""
+    url: str = ""
+
+
+class RecipeCollection(Protocol):
+    def search(self, text: str, limit: int) -> Sequence[CollectionRecipe] | None:
+        """Recipes that fit the words, best first. None if the collection is unavailable."""
+        ...
+
+
 class StoreRepo(Protocol):
     def nearby(self, origin: GeoPoint, limit: int) -> Sequence[Store]: ...
 
@@ -191,5 +208,6 @@ class Ports:
     history: PurchaseHistory | None = None
     review: ReviewQueue | None = None
     events: EventLog | None = None
+    collection: RecipeCollection | None = None  # off unless a licensed collection is set up
     audit: AuditLog | None = None  # without it, the allergy override is not offered
     deals: DealProvider | None = None
