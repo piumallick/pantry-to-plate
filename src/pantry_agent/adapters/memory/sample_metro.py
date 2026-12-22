@@ -50,7 +50,13 @@ INGREDIENTS = [
         is_staple=True,
         density_g_per_ml=0.92,
     ),
-    _ing("black_pepper", "black pepper", is_staple=True, density_g_per_ml=0.5),
+    _ing(
+        "black_pepper",
+        "black pepper",
+        synonyms=("pepper", "ground pepper", "ground black pepper", "black peppercorns"),
+        is_staple=True,
+        density_g_per_ml=0.5,
+    ),
     _ing("potato", "potato", synonyms=("potatoes",), grams_per_each=200),
     _ing("carrot", "carrot", grams_per_each=60),
     _ing("bell_pepper", "bell pepper", synonyms=("capsicum",), grams_per_each=150),
@@ -210,10 +216,148 @@ INGREDIENTS = [
     ),
 ]
 
+# Added so recipe collections can be read (see docs/build-log.md, "RAG, step 1").
+# Allergens were set from the usual recipe of each item, and a person should check them. Where a
+# name hides what is inside, every likely allergen is recorded: too many only hides a recipe.
+_W, _M, _S, _E = Allergen.WHEAT, Allergen.MILK, Allergen.SOY, Allergen.EGG
+INGREDIENTS += [
+    _ing(
+        "parsley",
+        "parsley",
+        synonyms=("fresh parsley",
+        "flat-leaf parsley"),
+        density_g_per_ml=0.1,
+    ),
+    _ing(
+        "cilantro",
+        "cilantro",
+        synonyms=("coriander leaves",
+        "fresh coriander"),
+        density_g_per_ml=0.1,
+    ),
+    _ing("basil", "basil", synonyms=("fresh basil",), density_g_per_ml=0.1),
+    _ing("mint", "mint", synonyms=("fresh mint", "mint leaves"), density_g_per_ml=0.1),
+    _ing("thyme", "thyme", density_g_per_ml=0.3),
+    _ing("oregano", "oregano", density_g_per_ml=0.3),
+    _ing("rosemary", "rosemary", density_g_per_ml=0.3),
+    _ing("bay_leaf", "bay leaf", synonyms=("bay leaves",)),
+    _ing("paprika", "paprika", synonyms=("smoked paprika",), density_g_per_ml=0.55),
+    _ing("cayenne", "cayenne pepper", synonyms=("cayenne",), density_g_per_ml=0.5),
+    _ing(
+        "chili_powder",
+        "chili powder",
+        synonyms=("chile powder", "chilli powder"),
+        density_g_per_ml=0.5,
+    ),
+    _ing(
+        "chile_pepper",
+        "chile pepper",
+        synonyms=("chili pepper", "chilli", "chile peppers", "green chile", "hot pepper"),
+        grams_per_each=45,
+    ),
+    _ing("nutmeg", "nutmeg", synonyms=("ground nutmeg",), density_g_per_ml=0.5),
+    _ing("allspice", "allspice", synonyms=("ground allspice",), density_g_per_ml=0.5),
+    _ing("garam_masala", "garam masala", density_g_per_ml=0.5),
+    _ing("baking_soda", "baking soda", synonyms=("bicarbonate of soda",), density_g_per_ml=0.9),
+    _ing("cornstarch", "cornstarch", synonyms=("corn starch", "cornflour"), density_g_per_ml=0.54),
+    _ing(
+        "vinegar",
+        "vinegar",
+        synonyms=("white vinegar", "cider vinegar", "apple cider vinegar"),
+        density_g_per_ml=1.01,
+    ),
+    _ing("celery", "celery", synonyms=("celery stalk", "celery stalks"), grams_per_each=40),
+    _ing("cabbage", "cabbage", grams_per_each=900),
+    _ing(
+        "scallion",
+        "scallions",
+        synonyms=("scallion",
+        "green onion",
+        "green onions"),
+        grams_per_each=15,
+    ),
+    _ing("apple", "apples", synonyms=("apple",), grams_per_each=180),
+    _ing("raisins", "raisins", density_g_per_ml=0.65),
+    _ing("cocoa_powder", "cocoa powder", synonyms=("cocoa",), density_g_per_ml=0.45),
+    _ing("cornmeal", "cornmeal", density_g_per_ml=0.65),
+    _ing("yeast", "yeast", synonyms=("dry yeast", "active dry yeast"), density_g_per_ml=0.6),
+    _ing("ketchup", "ketchup", synonyms=("tomato ketchup",), density_g_per_ml=1.1),
+    _ing("walnuts", "walnuts", allergens=frozenset({Allergen.TREE_NUT}), density_g_per_ml=0.45),
+    _ing("almonds", "almonds", allergens=frozenset({Allergen.TREE_NUT}), density_g_per_ml=0.6),
+    _ing(
+        "sesame_seeds",
+        "sesame seeds",
+        synonyms=("sesame",),
+        allergens=frozenset({Allergen.SESAME}),
+        density_g_per_ml=0.6,
+    ),
+    _ing(
+        "breadcrumbs",
+        "breadcrumbs",
+        synonyms=("bread crumbs",),
+        allergens=frozenset({_W}),
+        density_g_per_ml=0.45,
+    ),
+    _ing("chicken_breast", "chicken breast", synonyms=("chicken breasts",), grams_per_each=200),
+    _ing("chicken", "chicken", synonyms=("whole chicken", "chicken pieces"), grams_per_each=1500),
+    _ing("beef", "beef", synonyms=("stewing beef", "beef steak")),
+    _ing("pork", "pork", synonyms=("pork chops", "pork shoulder")),
+    _ing("bacon", "bacon", synonyms=("bacon slices",), grams_per_each=25),
+    _ing(
+        "fish",
+        "fish",
+        synonyms=("white fish",
+        "fish fillets"),
+        allergens=frozenset({Allergen.FISH}),
+    ),
+    # Sauces, stocks and spreads: the label varies, so record what is often in them.
+    _ing(
+        "worcestershire",
+        "worcestershire sauce",
+        synonyms=("worcestershire",),
+        allergens=frozenset({Allergen.FISH, _S, _W}),  # anchovies; some brands soy and wheat
+        density_g_per_ml=1.1,
+    ),
+    _ing(
+        "chicken_stock",
+        "chicken stock",
+        synonyms=("chicken broth",),
+        allergens=frozenset({_W, _S, _M}),
+        density_g_per_ml=1.0,
+    ),
+    _ing(
+        "stock_cubes",
+        "stock cubes",
+        synonyms=("stock cube", "bouillon cube", "bouillon cubes", "seasoning cubes"),
+        allergens=frozenset({_W, _S, _M}),
+        grams_per_each=10,
+    ),
+    _ing("margarine", "margarine", allergens=frozenset({_M, _S}), density_g_per_ml=0.96),
+    _ing(
+        "mayonnaise",
+        "mayonnaise",
+        synonyms=("mayo",),
+        allergens=frozenset({_E}),
+        density_g_per_ml=0.95,
+    ),
+    _ing(
+        "chocolate_chips",
+        "chocolate chips",
+        synonyms=("chocolate chip", "semi-sweet chocolate chips"),
+        allergens=frozenset({_M, _S}),
+        density_g_per_ml=0.65,
+    ),
+    _ing("ghee", "ghee", allergens=frozenset({_M}), density_g_per_ml=0.91),
+]
+
 _MEAT = {"chicken_thigh", "shrimp", "ground_beef"}
+# Fish counts as meat; so do the stocks and sauces made from animals.
+_MEAT |= {"chicken_breast", "chicken", "beef", "pork", "bacon", "fish", "worcestershire"}
+_MEAT |= {"chicken_stock", "stock_cubes"}
 _ANIMAL = {"yogurt", "egg", "milk", "butter", "cheese", "parmesan", "cream", "paneer", "honey"}
 # Often or sometimes made with dairy, egg or honey.
 _ANIMAL |= {"cream_cheese", "sour_cream", "skyr", "graham_crumbs", "protein_powder"}
+_ANIMAL |= {"margarine", "mayonnaise", "chocolate_chips", "ghee"}
 # Days each usually keeps once home.
 _SHELF_LIFE = {
     "shrimp": 2, "chicken_thigh": 3, "ground_beef": 3, "spinach": 5, "banana": 5, "bread": 5,
@@ -224,6 +368,9 @@ _SHELF_LIFE = {
     "shallot": 30, "potato": 30, "cheese": 30, "garlic": 60,
     "avocado": 5, "blueberry": 7, "almond_milk": 10, "sour_cream": 14, "skyr": 14,
     "dairy_free_yogurt": 14, "cream_cheese": 21,
+    "parsley": 7, "cilantro": 7, "basil": 7, "mint": 7, "scallion": 7, "bacon": 7, "celery": 14,
+    "cabbage": 21, "apple": 28, "chile_pepper": 10,
+    "chicken_breast": 3, "chicken": 3, "beef": 3, "pork": 3, "fish": 2,
 }  # fmt: skip
 
 
@@ -306,6 +453,56 @@ _PRODUCTS = [
     ("maple-std", "maple_syrup", "Maple syrup 12 fl oz", _q(12, Unit.FL_OZ), "6.99"),
     ("df-yogurt-std", "dairy_free_yogurt", "Dairy-free yogurt 24 oz", _q(24, Unit.OZ), "4.49"),
     ("protein-std", "protein_powder", "Protein powder 1 lb", _q(1, Unit.LB), "12.99"),
+]
+
+_PRODUCTS += [
+    ("parsley-std", "parsley", "Parsley bunch", _q(1, Unit.EACH), "1.29"),
+    ("cilantro-std", "cilantro", "Cilantro bunch", _q(1, Unit.EACH), "0.99"),
+    ("basil-std", "basil", "Fresh basil 1 oz", _q(1, Unit.OZ), "2.49"),
+    ("mint-std", "mint", "Fresh mint 1 oz", _q(1, Unit.OZ), "2.49"),
+    ("thyme-std", "thyme", "Thyme 1 oz", _q(1, Unit.OZ), "2.29"),
+    ("oregano-std", "oregano", "Oregano 1 oz", _q(1, Unit.OZ), "2.29"),
+    ("rosemary-std", "rosemary", "Rosemary 1 oz", _q(1, Unit.OZ), "2.29"),
+    ("bay-leaf-std", "bay_leaf", "Bay leaves 0.5 oz", _q(0.5, Unit.OZ), "2.19"),
+    ("paprika-std", "paprika", "Paprika 2 oz", _q(2, Unit.OZ), "2.39"),
+    ("cayenne-std", "cayenne", "Cayenne pepper 2 oz", _q(2, Unit.OZ), "2.49"),
+    ("chili-powder-std", "chili_powder", "Chili powder 2 oz", _q(2, Unit.OZ), "2.39"),
+    ("chile-std", "chile_pepper", "Chile peppers 4 oz", _q(4, Unit.OZ), "1.49"),
+    ("nutmeg-std", "nutmeg", "Ground nutmeg 2 oz", _q(2, Unit.OZ), "3.49"),
+    ("allspice-std", "allspice", "Ground allspice 2 oz", _q(2, Unit.OZ), "3.29"),
+    ("garam-masala-std", "garam_masala", "Garam masala 2 oz", _q(2, Unit.OZ), "2.99"),
+    ("baking-soda-std", "baking_soda", "Baking soda 16 oz", _q(16, Unit.OZ), "1.29"),
+    ("cornstarch-std", "cornstarch", "Cornstarch 16 oz", _q(16, Unit.OZ), "1.99"),
+    ("vinegar-std", "vinegar", "White vinegar 32 fl oz", _q(32, Unit.FL_OZ), "1.99"),
+    ("celery-std", "celery", "Celery stalks, bunch of 10", _q(10, Unit.EACH), "1.79"),
+    ("cabbage-std", "cabbage", "Cabbage", _q(1, Unit.EACH), "2.29"),
+    ("scallion-std", "scallion", "Scallions bunch", _q(8, Unit.EACH), "0.99"),
+    ("apple-std", "apple", "Apple", _q(1, Unit.EACH), "0.79"),
+    ("raisins-std", "raisins", "Raisins 12 oz", _q(12, Unit.OZ), "2.99"),
+    ("cocoa-std", "cocoa_powder", "Cocoa powder 8 oz", _q(8, Unit.OZ), "3.99"),
+    ("cornmeal-std", "cornmeal", "Cornmeal 24 oz", _q(24, Unit.OZ), "2.29"),
+    ("yeast-std", "yeast", "Dry yeast, 3 packets", _q(0.75, Unit.OZ), "1.99"),
+    ("ketchup-std", "ketchup", "Ketchup 20 oz", _q(20, Unit.OZ), "2.49"),
+    ("walnuts-std", "walnuts", "Walnuts 8 oz", _q(8, Unit.OZ), "4.99"),
+    ("almonds-std", "almonds", "Almonds 8 oz", _q(8, Unit.OZ), "4.49"),
+    ("sesame-std", "sesame_seeds", "Sesame seeds 4 oz", _q(4, Unit.OZ), "2.99"),
+    ("breadcrumbs-std", "breadcrumbs", "Breadcrumbs 15 oz", _q(15, Unit.OZ), "2.19"),
+    ("chicken-breast-std", "chicken_breast", "Chicken breast 2 lb", _q(2, Unit.LB), "8.99"),
+    ("chicken-whole-std", "chicken", "Whole chicken 4 lb", _q(4, Unit.LB), "8.49"),
+    ("beef-std", "beef", "Stewing beef 1 lb", _q(1, Unit.LB), "6.99"),
+    ("pork-std", "pork", "Pork shoulder 2 lb", _q(2, Unit.LB), "7.49"),
+    ("bacon-std", "bacon", "Bacon 12 oz", _q(12, Unit.OZ), "5.49"),
+    ("fish-std", "fish", "White fish fillets 1 lb", _q(1, Unit.LB), "9.99"),
+    (
+        "worcestershire-std", "worcestershire", "Worcestershire sauce 10 fl oz",
+        _q(10, Unit.FL_OZ), "2.99",
+    ),
+    ("chicken-stock-std", "chicken_stock", "Chicken stock 32 fl oz", _q(32, Unit.FL_OZ), "2.49"),
+    ("stock-cubes-std", "stock_cubes", "Stock cubes, box of 12", _q(12, Unit.EACH), "2.29"),
+    ("margarine-std", "margarine", "Margarine 15 oz", _q(15, Unit.OZ), "2.79"),
+    ("mayonnaise-std", "mayonnaise", "Mayonnaise 30 fl oz", _q(30, Unit.FL_OZ), "4.49"),
+    ("choc-chips-std", "chocolate_chips", "Chocolate chips 12 oz", _q(12, Unit.OZ), "3.49"),
+    ("ghee-std", "ghee", "Ghee 8 oz", _q(8, Unit.OZ), "6.99"),
 ]
 
 PRODUCTS = [

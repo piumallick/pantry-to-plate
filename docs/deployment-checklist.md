@@ -148,6 +148,10 @@ AI writes one. It never fetches from the web.
 - [ ] Add the index as an app resource (can select), uncomment `PANTRY_COLLECTION_INDEX` in
       `app.yaml`, redeploy
 
+- [ ] Run `deploy/databricks/retrieval_eval.py` and compare with `python examples/score_retrieval.py
+      collection.jsonl` (the keyword baseline, which needs no Databricks). The hosted index should
+      beat it, and have no false accepts on the "absent" queries
+
 **Check:** ask for a dish that is in the collection but not in our recipes; the card says "From a
 recipe collection" with the source and licence, and it appears in the review queue with the link.
 Dishes with an ingredient we don't list are skipped; the AI's version is written instead.

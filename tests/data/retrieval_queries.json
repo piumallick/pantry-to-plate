@@ -1,0 +1,453 @@
+[
+ {
+  "query": "Pad Thai",
+  "kind": "exact",
+  "expect": [
+   "Pad Thai"
+  ]
+ },
+ {
+  "query": "Chicken Tikka Masala",
+  "kind": "exact",
+  "expect": [
+   "Chicken Tikka Masala"
+  ]
+ },
+ {
+  "query": "Matar Paneer",
+  "kind": "exact",
+  "expect": [
+   "Matar Paneer"
+  ]
+ },
+ {
+  "query": "Samosa",
+  "kind": "exact",
+  "expect": [
+   "Samosa"
+  ]
+ },
+ {
+  "query": "Falafel",
+  "kind": "exact",
+  "expect": [
+   "Falafel"
+  ]
+ },
+ {
+  "query": "Tonkotsu Ramen",
+  "kind": "exact",
+  "expect": [
+   "Tonkotsu Ramen"
+  ]
+ },
+ {
+  "query": "Cheese Omelette",
+  "kind": "exact",
+  "expect": [
+   "Cheese Omelette"
+  ]
+ },
+ {
+  "query": "Blueberry Pancakes",
+  "kind": "exact",
+  "expect": [
+   "Blueberry Pancakes"
+  ]
+ },
+ {
+  "query": "Carbonara Pasta",
+  "kind": "exact",
+  "expect": [
+   "Carbonara Pasta"
+  ]
+ },
+ {
+  "query": "Basic Lasagna",
+  "kind": "exact",
+  "expect": [
+   "Basic Lasagna"
+  ]
+ },
+ {
+  "query": "Chicken Biryani",
+  "kind": "exact",
+  "expect": [
+   "Chicken Biryani"
+  ]
+ },
+ {
+  "query": "Beef Curry",
+  "kind": "exact",
+  "expect": [
+   "Beef Curry"
+  ]
+ },
+ {
+  "query": "French Toast",
+  "kind": "exact",
+  "expect": [
+   "French Toast"
+  ]
+ },
+ {
+  "query": "Fish and Chips",
+  "kind": "exact",
+  "expect": [
+   "Fish and Chips"
+  ]
+ },
+ {
+  "query": "Spanakopita",
+  "kind": "exact",
+  "expect": [
+   "Spanakopita"
+  ]
+ },
+ {
+  "query": "Poutine",
+  "kind": "exact",
+  "expect": [
+   "Poutine"
+  ]
+ },
+ {
+  "query": "Bibimbap",
+  "kind": "exact",
+  "expect": [
+   "Bibimbap"
+  ]
+ },
+ {
+  "query": "Chicken Parmesan",
+  "kind": "exact",
+  "expect": [
+   "Chicken Parmesan"
+  ]
+ },
+ {
+  "query": "Naan",
+  "kind": "exact",
+  "expect": [
+   "Naan"
+  ]
+ },
+ {
+  "query": "Gazpacho",
+  "kind": "exact",
+  "expect": [
+   "Gazpacho"
+  ]
+ },
+ {
+  "query": "paneer butter masala",
+  "kind": "reworded",
+  "expect": [
+   "Paneer Butter Masala"
+  ]
+ },
+ {
+  "query": "tikka masala",
+  "kind": "reworded",
+  "expect": [
+   "Chicken Tikka Masala"
+  ]
+ },
+ {
+  "query": "blueberry pancake",
+  "kind": "reworded",
+  "expect": [
+   "Blueberry Pancakes",
+   "Lemon Blueberry Pancakes"
+  ]
+ },
+ {
+  "query": "banana bread",
+  "kind": "reworded",
+  "expect": [
+   "Banana Bread with Walnuts",
+   "Banana Chocolate Bread Pudding",
+   "Banana Pecan Bread",
+   "Chocolate and Banana Bread"
+  ]
+ },
+ {
+  "query": "chocolate chip cookies",
+  "kind": "reworded",
+  "expect": [
+   "Brown Butter Toffee Chocolate Chip Cookies",
+   "Chocolate Chip Cookies (Gluten-Free)",
+   "Chocolate Chip Cookies (Vegan)",
+   "Chocolate Chip Cookies I",
+   "Chocolate Chip Cookies II",
+   "Chocolate Chip Cookies III",
+   "Chocolate Chip Cookies IV",
+   "Chocolate Chip Pumpkin Cookies",
+   "Meringue Cookies with Chocolate Chips",
+   "Oatmeal Chocolate Chip Cookies I",
+   "Oatmeal Chocolate Chip Cookies II",
+   "Oatmeal Chocolate Chip Cookies III",
+   "Triple Chocolate Chip Cookies"
+  ]
+ },
+ {
+  "query": "hummus",
+  "kind": "reworded",
+  "expect": [
+   "Hummus (Greek)",
+   "Hummus I",
+   "Hummus III",
+   "Hummus with Sprouted Chickpea"
+  ]
+ },
+ {
+  "query": "guacamole",
+  "kind": "reworded",
+  "expect": [
+   "Chunky Guacamole",
+   "Field of Dreams Guacamole",
+   "Guacamole (Chile- and Herb-Free)",
+   "Guacamole (Chile-Free)",
+   "Guacamole Dip",
+   "Guacamole I",
+   "Guacamole II",
+   "Guacamole III",
+   "Quick Guacamole I",
+   "Quick Guacamole II"
+  ]
+ },
+ {
+  "query": "butter chicken",
+  "kind": "reworded",
+  "expect": [
+   "Cape Malay Butter Chicken",
+   "Indian Butter Chicken I",
+   "Indian Butter Chicken II (Murgh Makhni)"
+  ]
+ },
+ {
+  "query": "apple pie",
+  "kind": "reworded",
+  "expect": [
+   "Apple Pie I",
+   "Apple Pie II",
+   "Classic American Apple Pie",
+   "Fried Apple Pies"
+  ]
+ },
+ {
+  "query": "risotto",
+  "kind": "reworded",
+  "expect": [
+   "Beer Cheese Risotto",
+   "Microwave Risotto",
+   "Pumpkin Risotto",
+   "Quick Risotto",
+   "Risotto (Basic)",
+   "Risotto ai Funghi",
+   "Risotto alla Milanese",
+   "Risotto II",
+   "Seafood Risotto",
+   "Tuscan Mushroom Risotto"
+  ]
+ },
+ {
+  "query": "cheesecake",
+  "kind": "reworded",
+  "expect": [
+   "Chocolate Cheesecake",
+   "Creme Brulee Cheesecake",
+   "Double Chocolate Cheesecake",
+   "Lime and Mascarpone Cheesecake",
+   "New York Cheesecake",
+   "No-Bake Cheesecake",
+   "Vancouver Cheesecake",
+   "White Chocolate Cheesecake"
+  ]
+ },
+ {
+  "query": "lasagna",
+  "kind": "reworded",
+  "expect": [
+   "Basic Lasagna",
+   "Skillet Lasagna",
+   "Spinach and Ricotta Lasagna"
+  ]
+ },
+ {
+  "query": "tabbouleh",
+  "kind": "reworded",
+  "expect": [
+   "Tabbouleh I",
+   "Tabbouleh II",
+   "Tabbouleh III",
+   "Tabbouleh IV",
+   "Tabbouleh VI"
+  ]
+ },
+ {
+  "query": "pasta carbonara",
+  "kind": "reworded",
+  "expect": [
+   "Carbonara Pasta"
+  ]
+ },
+ {
+  "query": "omelette with cheese",
+  "kind": "reworded",
+  "expect": [
+   "Cheese Omelette"
+  ]
+ },
+ {
+  "query": "thai fried rice",
+  "kind": "reworded",
+  "expect": [
+   "Khao Pad (Thai Fried Rice)"
+  ]
+ },
+ {
+  "query": "aloo gobi",
+  "kind": "reworded",
+  "expect": [
+   "Potato and Cauliflower Curry (Aloo Gobi)"
+  ]
+ },
+ {
+  "query": "dal makhani",
+  "kind": "reworded",
+  "expect": [
+   "Dal Makhani (Black Lentils with Cream)"
+  ]
+ },
+ {
+  "query": "scones",
+  "kind": "reworded",
+  "expect": [
+   "Basic Scones",
+   "Fireweed Scones",
+   "Plain Scones",
+   "Raspberry Scones",
+   "Savory Pumpkin Scones",
+   "Sweet Pumpkin Scones",
+   "Tattie Scones"
+  ]
+ },
+ {
+  "query": "tiramisu",
+  "kind": "reworded",
+  "expect": [
+   "Atkins-Friendly Mock Tiramisu",
+   "Tiramisu (Non-Alcoholic)",
+   "Tiramisu Mousse",
+   "Tiramisu Paninis"
+  ]
+ },
+ {
+  "query": "chiken tikka masala",
+  "kind": "misspelt",
+  "expect": [
+   "Chicken Tikka Masala"
+  ]
+ },
+ {
+  "query": "lasagne",
+  "kind": "misspelt",
+  "expect": [
+   "Basic Lasagna",
+   "Skillet Lasagna",
+   "Spinach and Ricotta Lasagna",
+   "Lasagne with Bean Sauce",
+   "Lasagne with Red and White Sauce",
+   "Matzah Lasagne",
+   "Ricotta Lasagne",
+   "Traditional Lasagne"
+  ]
+ },
+ {
+  "query": "biriyani",
+  "kind": "misspelt",
+  "expect": [
+   "Biryani",
+   "Chicken Biryani",
+   "Fish Biryani",
+   "Katchi Biryani",
+   "Simple Biryani",
+   "Sylheti Biryani",
+   "Thalassery Biryani"
+  ]
+ },
+ {
+  "query": "hummous",
+  "kind": "misspelt",
+  "expect": [
+   "Hummus (Greek)",
+   "Hummus I",
+   "Hummus III",
+   "Hummus with Sprouted Chickpea"
+  ]
+ },
+ {
+  "query": "guacamoli",
+  "kind": "misspelt",
+  "expect": [
+   "Chunky Guacamole",
+   "Field of Dreams Guacamole",
+   "Guacamole (Chile- and Herb-Free)",
+   "Guacamole (Chile-Free)",
+   "Guacamole Dip",
+   "Guacamole I",
+   "Guacamole II",
+   "Guacamole III",
+   "Quick Guacamole I",
+   "Quick Guacamole II"
+  ]
+ },
+ {
+  "query": "pankakes blueberry",
+  "kind": "misspelt",
+  "expect": [
+   "Blueberry Pancakes"
+  ]
+ },
+ {
+  "query": "beef wellington",
+  "kind": "absent"
+ },
+ {
+  "query": "pho",
+  "kind": "absent"
+ },
+ {
+  "query": "croissant",
+  "kind": "absent"
+ },
+ {
+  "query": "chana masala",
+  "kind": "absent"
+ },
+ {
+  "query": "palak paneer",
+  "kind": "absent"
+ },
+ {
+  "query": "paneer tikka masala",
+  "kind": "absent"
+ },
+ {
+  "query": "vegetable korma",
+  "kind": "absent"
+ },
+ {
+  "query": "sushi burrito",
+  "kind": "absent"
+ },
+ {
+  "query": "cronut",
+  "kind": "absent"
+ },
+ {
+  "query": "lamb vindaloo",
+  "kind": "absent"
+ }
+]

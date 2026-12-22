@@ -114,3 +114,49 @@ def test_the_review_queue_keeps_where_it_came_from():
     p.review.submit("k", got.recipe, got.takes_sides, got.imported)
     [item] = p.review.items(Status.PENDING)
     assert item.imported.from_collection == "Open Recipes"
+
+
+def test_another_spelling_of_the_dish_word_is_the_same_dish():
+    from pantry_agent.core.recipe_writer import title_fits
+
+    assert title_fits("biriyani", "Chicken Biryani") and title_fits("lasagne", "Basic Lasagna")
+    # Loose matching would accept this one; it is a different dish.
+    assert not title_fits("chicken masala", "Chicken Marsala")
+
+
+def test_the_closest_title_is_read_first_not_the_first_result():
+    from pantry_agent.core.recipe_writer import extra_words
+
+    far = CollectionRecipe(title="Hummus with Sprouted Chickpea", text="x")
+    near = CollectionRecipe(
+        title="Hummus I", text="Garlic butter toast. 2 tbsp butter, 1 clove garlic"
+    )
+    assert extra_words("hummus", near.title) < extra_words("hummus", far.title)
+    asked = []
+
+    class Reads:
+        def read_recipe(self, text, known):
+            asked.append(text)
+            return None
+
+    find_in_collection(Reads(), ports(Collection(far, near)), "hummus")
+    assert asked[0] == near.text
+
+
+def test_at_most_a_few_candidates_are_read():
+    many = [CollectionRecipe(title=f"Hummus {n}", text=str(n)) for n in range(6)]
+    asked = []
+
+    class Reads:
+        def read_recipe(self, text, known):
+            asked.append(text)
+            return None
+
+    find_in_collection(Reads(), ports(Collection(*many)), "hummus")
+    assert len(asked) == 3
+
+
+def test_a_spelling_that_ends_in_s_is_still_matched():
+    from pantry_agent.core.recipe_writer import title_fits
+
+    assert title_fits("hummous", "Hummus I")

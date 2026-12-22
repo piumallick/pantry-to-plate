@@ -638,3 +638,64 @@ Databricks AI Search before asking the AI to write it. Nothing changes unless
   dataset and checking its licence is yours to do; none is bundled or assumed.
 
 **Checked.** Tests with a fake index and model. **Not run** against Databricks.
+
+### RAG, step 1: a dataset and how much of it we can use
+
+Candidates checked (web search, not legal advice): RecipeNLG is non-commercial research only;
+the Food.com and Epicurious copies on Hugging Face carry mixed labels on scraped data; TheMealDB's
+free key is for development and personal use. The Wikibooks Cookbook dump (3,895 recipes, 3,817
+with ingredients; its card says CC BY-SA 4.0) has the clearest source. Share-alike needs a decision
+from you before customers see it.
+
+`examples/collection_coverage.py` counts how many recipes use only ingredients on our list (word
+matching, no model). Result with our 68 ingredients: **266 of 3,817 (7.0%)**. Adding the 100 most
+common missing ones would give about 18%, and 400 about 37%. Most missing items are pepper, herbs,
+spices, stock, vinegar and common meats. `pantry_agent.adapters.wikibooks` writes the table rows
+for `deploy/databricks/collection_index.py`.
+
+### RAG, step 2: the first 44 ingredients
+
+Added herbs, spices, baking basics, vinegar, a few vegetables and fruit, nuts and seeds, meats and
+fish, and sauces and stocks (with a product each, so they can be bought). Coverage of the
+Wikibooks dump went from **7.0% to 20.7%** (789 of 3,817 recipes use only known ingredients).
+Plain "pepper" now means black pepper. Allergens for the label-dependent items are guesses, set to
+the safe side, and need a person's check: Worcestershire sauce (fish, soy, wheat), chicken stock and
+stock cubes (wheat, soy, milk), margarine (milk, soy), chocolate chips (milk, soy), ghee (milk),
+mayonnaise (egg). The collection stays demo-only (CC BY-SA is share-alike). Next gaps: crayfish and
+other shellfish, coriander seed, wine, mustard, coconut, curry leaves, beans, peas, okra, buttermilk.
+
+### RAG, step 3: measuring retrieval
+
+56 fixed queries in `tests/data/retrieval_queries.json`: 20 exact dish names, 20 reworded, 6
+misspelt, and 10 dishes that are not in the collection (including "paneer tikka masala", which
+the collection only has with chicken). Each is checked against the real titles. Two numbers per
+query set: whether an expected title is in the top k, and whether the app's own title test
+(`title_fits`) would accept a result. The absent queries count **false accepts**: a different dish
+shown as the one asked for.
+
+Keyword baseline (BM25, no Databricks, `examples/score_retrieval.py`): expected title in the top 3
+for 87% of present dishes, the app would accept a result for 89%, no false accepts. Weak spots:
+spelling variants ("biriyani", "hummous"), and a bare name whose own recipe ranks below its sauce
+("Pad Thai" returns "Pad Thai Sauce" first). `deploy/databricks/retrieval_eval.py` runs the same
+queries on the AI Search index and logs them to MLflow. It has **not been run**, so there is no
+hosted-index number yet. For a trial without Databricks, `PANTRY_COLLECTION_FILE=collection.jsonl`
+in local development searches the file by keyword.
+
+### RAG, step 4: three cheap fixes
+
+- **Servings and time** from the Wikibooks page now go into each row's text, so the model reads
+  them instead of guessing (the time rule depends on it). Rows must be rebuilt and the index
+  re-synced. The method is still not kept.
+- **Spelling:** `recipe_writer._SPELLINGS` maps a short, exact list of variants to one word
+  (biriyani/biryani, hummous/hummus, lasagne/lasagna, omelet, yoghurt, aubergine...). It applies to
+  our own recipes too. It is exact on purpose: loose matching would accept "chicken marsala" for
+  "chicken masala". Typos outside the list are left to the model that reads the message and to
+  the hosted search.
+- **Closest title, not first result:** the app asks for 6 results, keeps those whose title fits,
+  and reads the closest first ("Hummus I" before "Hummus with Sprouted Chickpea"), at most 3.
+
+Keyword baseline after the fixes: expected title in the top 3 for 96% of present dishes (was 87%),
+the app would accept a result for 96% (was 89%), still no false accepts. The remaining misses are
+bare names whose own recipe ranks below a variant ("Pad Thai", "Falafel"), which the closest-title
+rule now handles in the app.
+

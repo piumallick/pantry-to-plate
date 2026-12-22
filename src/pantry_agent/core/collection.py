@@ -14,10 +14,11 @@ from pantry_agent.core.domain.recipes import Recipe, RecipeSource
 from pantry_agent.core.model import ModelClient
 from pantry_agent.core.ports import CollectionRecipe, Ports
 from pantry_agent.core.recipe_import import _warnings, read_known
-from pantry_agent.core.recipe_writer import title_fits
+from pantry_agent.core.recipe_writer import extra_words, title_fits
 from pantry_agent.core.review import Imported
 
-LOOK_AT = 3  # candidates tried; each costs a model call
+SEARCHED = 6  # results asked for
+LOOK_AT = 3  # candidates read, closest title first; each costs a model call
 
 
 @dataclass(frozen=True)
@@ -41,9 +42,11 @@ def find_in_collection(model: ModelClient, ports: Ports, dish: str) -> FromColle
     if ports.collection is None:
         return None
     ontology = ports.catalog.ontology()
-    for found in ports.collection.search(dish, LOOK_AT) or ():
-        if not title_fits(dish, found.title):  # the search's nearest guess isn't the dish
-            continue
+    results = ports.collection.search(dish, SEARCHED) or ()
+    # The search's nearest guess isn't the dish. Of those that are, the closest title first
+    # ("Hummus I" before "Hummus with Sprouted Chickpea"); search order breaks ties.
+    fits = [r for r in results if title_fits(dish, r.title)]
+    for found in sorted(fits, key=lambda r: extra_words(dish, r.title))[:LOOK_AT]:
         got = read_known(model, ontology, found.text)
         if not isinstance(got, tuple):
             continue

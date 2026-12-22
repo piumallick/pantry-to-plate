@@ -21,6 +21,17 @@ _FILLER = {"a", "an", "and", "some", "the", "with"}
 _LOOSE = {"classic", "dish", "easy", "homemade", "quick", "recipe", "sauce", "simple"}
 
 
+# Other ways of spelling the same dish word. Kept short and exact on purpose: matching words
+# loosely would accept "chicken marsala" for "chicken masala", a different dish.
+_SPELLINGS = {
+    "biriyani": "biryani", "briyani": "biryani", "hummous": "hummus", "humus": "hummus",
+    "hommus": "hummus", "houmous": "hummus", "lasagne": "lasagna", "guacamoli": "guacamole",
+    "omelet": "omelette", "yoghurt": "yogurt", "chilli": "chili", "chile": "chili",
+    "courgette": "zucchini", "aubergine": "eggplant", "doughnut": "donut", "kabob": "kebab",
+    "kebap": "kebab", "spaghettis": "spaghetti", "tumeric": "turmeric",
+}  # fmt: skip
+
+
 def _singular(word: str) -> str:
     if word.endswith("oes"):
         return word[:-2]
@@ -28,7 +39,8 @@ def _singular(word: str) -> str:
 
 
 def _words(text: str) -> set[str]:
-    return {_singular(w) for w in re.findall(r"\w+", text.lower())} - _FILLER
+    found = {spelling(_singular(spelling(w))) for w in re.findall(r"\w+", text.lower())}
+    return found - _FILLER
 
 
 def dish_key(dish: str) -> str:
@@ -52,6 +64,16 @@ def title_fits(dish: str, title: str) -> bool:
     """
     asked, held = _words(dish), _words(title)
     return asked <= held or (held <= asked and asked - held <= _LOOSE)
+
+
+def spelling(word: str) -> str:
+    """The word as we spell it: "biriyani" is "biryani"."""
+    return _SPELLINGS.get(word, word)
+
+
+def extra_words(dish: str, title: str) -> int:
+    """How many words the title adds to the dish named: fewer means a closer match."""
+    return len(_words(title) - _words(dish))
 
 
 def checked(draft: DraftRecipe, ids_by_name: Mapping[str, str]) -> Recipe | None:
