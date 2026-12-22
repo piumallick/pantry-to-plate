@@ -13,6 +13,7 @@ from typing import Any, Literal
 from langgraph.types import Command
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from pantry_agent.core import audit
 from pantry_agent.core.domain.ingredients import Allergen, Diet
 from pantry_agent.core.events import NOT_FOUND
 from pantry_agent.core.images import strip_jpeg_metadata
@@ -116,6 +117,13 @@ _FRESH = {
     "swapped": [],
     "confirmed": [],
     "denied": [],
+    # A choice about one recipe, such as ignoring an allergy, ends with that conversation turn.
+    "adapted": {},
+    "blocked": [],
+    "ignored": {},
+    "override_for": "",
+    "withheld": {},
+    "warning": "",
 }
 
 # (screen, button) -> the answer the graph expects. Anything else is ignored.
@@ -127,6 +135,12 @@ _ANSWERS = {
         else None
     },
     ("RecipeCardList", "pick_recipe"): lambda c: {"recipe_id": c.get("recipe_id")},
+    ("RecipeCardList", "override_allergy"): lambda c: {"override_recipe_id": c.get("recipe_id")},
+    ("AllergyOverride", "confirm_override"): lambda c: {
+        "confirm": True,
+        "understood": c.get("understood") is True,
+    },
+    ("AllergyOverride", "cancel_override"): lambda c: {"confirm": False},
     ("MealPlan", "plan_meals"): lambda c: {"meal_ids": _ticked(c, "meals", "chosen", "id")},
     ("SidesCarousel", "choose_sides"): lambda c: {"side_ids": _ticked(c, "sides", "chosen", "id")},
     ("SidesCarousel", "skip_sides"): lambda c: {"side_ids": []},
@@ -268,6 +282,8 @@ class AgentSession:
             self._ports.profiles.delete(customer_ref)
             if self._ports.events:
                 self._ports.events.forget(customer_ref)
+            if self._ports.audit:  # kept for a year, but no longer linked to this person
+                self._ports.audit.unlink(customer_ref)
 
     def get_profile(self, customer_ref: str) -> UserProfile:
         return self._ports.profiles.get(customer_ref)
@@ -281,9 +297,31 @@ class AgentSession:
     ) -> UserProfile:
         """Changes only what the customer can set; the rest of their profile stays."""
         changes = {"avoid": frozenset(avoid), "diet": diet, "household_size": household_size}
-        profile = self.get_profile(customer_ref).model_copy(update=changes)
+        before = self.get_profile(customer_ref)
+        profile = before.model_copy(update=changes)
         self._ports.profiles.save(customer_ref, profile)
+        if (before.avoid, before.diet) != (profile.avoid, profile.diet) and self._ports.audit:
+            try:
+                self._ports.audit.record(
+                    customer_ref,
+                    audit.ALLERGIES_CHANGED,
+                    {
+                        "source": "settings",
+                        "before": sorted(a.value for a in before.avoid),
+                        "after": sorted(a.value for a in profile.avoid),
+                        "diet_before": before.diet.value,
+                        "diet_after": profile.diet.value,
+                    },
+                )
+            except Exception:
+                log.exception("could not write audit entry")
         return profile
+
+    def my_choices(self, customer_ref: str) -> list[audit.AuditEntry]:
+        """The audit entries that belong to this customer, oldest first."""
+        if self._ports is None or self._ports.audit is None:
+            return []
+        return self._ports.audit.entries(customer_ref=customer_ref)
 
     def import_recipe(self, text: str, source_url: str = "") -> ImportResult:
         """Queue a pasted recipe for review."""

@@ -20,6 +20,9 @@ class Substitution(BaseModel):
     substitute_id: str  # what to use instead
     quality: float = Field(gt=0, le=1)  # 1.0 = nobody would notice
     ratio: float = Field(default=1.0, gt=0)  # substitute amount per original amount
+    # True: only for rewriting a recipe around an allergy. Shopping and "use what you
+    # have" don't use it, so it never changes what a non-allergic shopper is offered.
+    allergy_only: bool = False
 
 
 def pantry_substitutes(

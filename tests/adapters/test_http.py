@@ -171,3 +171,19 @@ def test_importing_needs_a_link_that_is_a_web_address():
     body["source_url"] = ""
     reply = api.post("/api/v1/recipes/import", json=body, headers=headers)
     assert reply.json()["status"] == "unavailable"  # the stand-in model can't read recipes
+
+
+def test_a_customer_can_read_their_own_choices_and_only_those(tmp_path):
+    client = TestClient(
+        build_app({"PANTRY_DEV": "1", "PANTRY_AUDIT_FILE": str(tmp_path / "audit.jsonl")})
+    )
+    settings = {"avoid": ["milk"], "diet": "any", "household_size": None}
+    assert (
+        client.put("/api/v1/profile", json=settings, headers=headers("cust-1")).status_code == 200
+    )
+    mine = client.get("/api/v1/choices", headers=headers("cust-1")).json()
+    assert [(e["kind"], e["data"]["after"]) for e in mine] == [("allergies_changed", ["milk"])]
+    assert client.get("/api/v1/choices", headers=headers("cust-2")).json() == []
+    assert (
+        client.get("/api/v1/choices", headers=headers(key="wrong-key-wrong-key")).status_code == 401
+    )

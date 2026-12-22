@@ -5,6 +5,11 @@
 
 A meal plan goes suggest -> pick_meals -> check_items, and shops for all of them at once.
 
+A recipe an allergy hides can be offered rewritten with safe swaps (an "adapted" card), or
+the customer can choose to ignore the allergy for that one recipe: pick_recipe ->
+confirm_override -> offer_sides. That choice lasts for the recipe and the conversation, never
+touches the saved allergies, and is written to the audit log before it takes effect.
+
 Nodes that need the user call interrupt(): the graph saves its state and stops.
 The next request resumes it with the user's answer.
 
@@ -30,8 +35,10 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from pydantic import ValidationError
 
+from pantry_agent.core import audit as audit_log
 from pantry_agent.core import preferences, views
 from pantry_agent.core.domain.gap import GapStatus
+from pantry_agent.core.domain.ingredients import Allergen
 from pantry_agent.core.domain.pantry import PantryItem, PantrySource
 from pantry_agent.core.domain.quantities import Quantity, Unit, UnknownUnitError
 from pantry_agent.core.domain.recipes import Recipe
@@ -51,6 +58,9 @@ from pantry_agent.core.review import Status
 from pantry_agent.core.service import (
     NEAREST_STORES,
     UnsafeRecipeError,
+    adaptations,
+    allergens_in,
+    blocked_by_allergy,
     check_gap,
     plan_shopping,
     safe_sides,
@@ -63,6 +73,15 @@ log = logging.getLogger(__name__)
 
 DEFAULT_MEALS = 5
 CHANGED = "Your diet or allergy settings no longer allow that recipe. Ask me for ideas again."
+# What a new search forgets: a choice about one recipe never carries over to another search.
+FORGET_CHOICES: dict = {
+    "adapted": {},
+    "blocked": [],
+    "ignored": {},
+    "override_for": "",
+    "withheld": {},
+    "warning": "",
+}
 HELP = 'Tell me what you have ("I have rice and garlic") or ask what you can cook.'
 
 
@@ -98,6 +117,12 @@ class State(TypedDict, total=False):
     slots: list[dict]
     notice: str
     note: str  # what we just saved about them
+    adapted: dict  # recipe id -> {"recipe", "original_id", "swaps"} for allergy-adapted cards
+    blocked: list[dict]  # recipes an allergy hides, offered with the override button
+    ignored: dict  # recipe id -> allergens the customer chose to ignore for that recipe
+    override_for: str  # the recipe whose override is being confirmed
+    withheld: dict  # an AI-written dish the allergy rules held back: its title and allergens
+    warning: str  # shown on the plan and cart: an allergy was ignored
     for_now: dict  # preferences they asked us not to save
     explanation: str
     reply: str
@@ -133,6 +158,14 @@ def build_graph(deps: Deps, checkpointer: Any):
         if not found:
             return update
         customer, for_now = state["customer_ref"], state.get("for_now") or {}
+        if found.get("avoid"):
+            audit(
+                state,
+                audit_log.ALLERGIES_CHANGED,
+                source="chat",
+                added=found["avoid"],
+                saved=not parsed.dont_save,
+            )
         if parsed.dont_save:
             avoid = sorted({*for_now.get("avoid", []), *found.get("avoid", [])})
             update["for_now"] = for_now | found | ({"avoid": avoid} if avoid else {})
@@ -150,6 +183,18 @@ def build_graph(deps: Deps, checkpointer: Any):
             for i in ports.catalog.ontology().values()
             for name in (i.name, *i.synonyms)
         }
+
+    def audit(state: State, kind: str, *, required: bool = False, **data: Any) -> None:
+        """Write to the audit log. With required=True a failure is raised, so the choice
+        it records does not go ahead without a record."""
+        try:
+            if ports.audit is None:
+                raise RuntimeError("no audit log is set up")
+            ports.audit.record(state["customer_ref"], kind, data)
+        except Exception:
+            if required:
+                raise
+            log.exception("could not write audit entry %s", kind)
 
     def track(state: State, event: str, **data: Any) -> None:
         """Call only after a node's interrupt(), or a resumed node records twice."""
@@ -337,18 +382,21 @@ def build_graph(deps: Deps, checkpointer: Any):
                 mine(state), customer, max_time_min=limit, only=dinners, limit=8
             )
             if not matches:
-                return Command(goto=END, update={"reply": "I don't have dinners that fit."})
+                reply = "I don't have dinners that fit."
+                return Command(goto=END, update=FORGET_CHOICES | {"reply": reply})
             cards = [views.recipe_card(m, ports.catalog.ontology()) for m in matches]
-            return Command(goto="pick_meals", update={"recipes": cards})
+            return Command(goto="pick_meals", update=FORGET_CHOICES | {"recipes": cards})
         found = search_recipes(mine(state), state.get("craving", ""))
+        narrow = found  # the recipe ids the search or a named dish limits us to
         matches = suggest_recipes(mine(state), customer, max_time_min=limit, only=found)
         missed = found is not None and not matches
         if missed:  # say so, and show what we do have
             matches = suggest_recipes(mine(state), customer, max_time_min=limit)
-        written, takes_sides = None, False
+        written, takes_sides, withheld, said = None, False, None, {}
         if dish := state.get("dish", ""):
             fitting = [r.id for r in ports.recipes.all() if title_fits(dish, r.title)]
             if fitting:  # we hold it, perhaps under a slightly different name
+                narrow = fitting
                 if ours := suggest_recipes(mine(state), customer, max_time_min=limit, only=fitting):
                     matches, missed = ours, False
                 else:
@@ -362,22 +410,58 @@ def build_graph(deps: Deps, checkpointer: Any):
                     safe = suggest_recipes(
                         mine(state), customer, max_time_min=limit, recipes=[recipe]
                     )
+                    rejected = False
                     if ports.review:
                         status = ports.review.submit(dish_key(dish), recipe, sides_suit)
-                        if status is Status.REJECTED:
+                        rejected = status is Status.REJECTED
+                        if rejected:
                             safe = []
                     if safe:
                         matches, missed = safe, False
                         written, takes_sides = recipe.model_dump(mode="json"), sides_suit
-        if not matches:
+                    elif not rejected and (
+                        found_allergens := allergens_in(
+                            recipe,
+                            mine(state).profiles.get(customer).avoid,
+                            ports.catalog.ontology(),
+                        )
+                    ):
+                        # Written, but an allergy holds it back: say so, offer a version
+                        # with swaps, and keep it so the customer may choose to ignore the allergy.
+                        withheld, takes_sides = recipe, sides_suit
+                        said = [a.value.replace("_", " ") for a in found_allergens]
+                        said = {"title": recipe.title, "allergens": ", ".join(said)}
+        ontology = ports.catalog.ontology()
+        rewritten, hidden = [], []
+        if withheld is not None:  # the dish they asked for, and nothing else, is what is hidden
+            rewritten = adaptations(mine(state), customer, max_time_min=limit, recipes=[withheld])
+            if ports.audit is not None:
+                hidden = blocked_by_allergy(
+                    mine(state), customer, max_time_min=limit, recipes=[withheld]
+                )
+        elif not written:  # what an allergy hides: rewritten with safe swaps, or waivable
+            rewritten = adaptations(mine(state), customer, max_time_min=limit, only=narrow)
+            if ports.audit is not None:  # without a record, the override is not offered
+                hidden = blocked_by_allergy(mine(state), customer, max_time_min=limit, only=narrow)
+        if not matches and not rewritten and not hidden:
             track(state, "no_recipe_fits")
-            return Command(goto=END, update={"reply": "I don't have a recipe that fits."})
-        cards = [views.recipe_card(m, ports.catalog.ontology()) for m in matches]
-        update = {
+            reply = "I don't have a recipe that fits."
+            return Command(goto=END, update=FORGET_CHOICES | {"reply": reply})
+        cards = [views.recipe_card(m, ontology) for m in matches]
+        held = {}
+        for match, adaptation in rewritten:
+            cards.append(
+                views.recipe_card(match, ontology, adaptation, ai_written=withheld is not None)
+            )
+            held[match.recipe.id] = views.adapted_entry(match.recipe, adaptation)
+        update = FORGET_CHOICES | {
             "recipes": cards,
+            "blocked": [views.blocked_row(b, ontology) for b in hidden],
+            "adapted": held,
             "craving_missed": missed,
-            "generated": written,
+            "generated": written or (withheld and withheld.model_dump(mode="json")),
             "takes_sides": takes_sides,
+            "withheld": said if withheld is not None else {},
         }
         track(state, "recipes_shown", recipes=[c["id"] for c in cards])
         return Command(goto="pick_recipe", update=update)
@@ -402,20 +486,85 @@ def build_graph(deps: Deps, checkpointer: Any):
                 "recipes": state["recipes"],
                 "missed": state.get("craving_missed", False),
                 "craving": state.get("craving", ""),
+                "blocked": state.get("blocked", []),
+                "withheld": state.get("withheld", {}),
             }
         )
         if (command := typed(answer)) is not None:
             return command
+        if isinstance(answer, dict) and "override_recipe_id" in answer:
+            # Only a recipe we listed as hidden can be asked about; anything else is ignored.
+            if answer["override_recipe_id"] in {b["id"] for b in state.get("blocked", [])}:
+                update = {"override_for": answer["override_recipe_id"]}
+                return Command(goto="confirm_override", update=update)
+            return Command(goto="pick_recipe")
         chosen = answer.get("recipe_id") if isinstance(answer, dict) else None
         if chosen not in {card["id"] for card in state["recipes"]}:
             return Command(goto="pick_recipe")
         track(state, "recipe_picked", recipe=chosen)
+        if chosen in state.get("adapted", {}):
+            entry = state["adapted"][chosen]
+            audit(
+                state,
+                audit_log.ADAPTED_PICKED,
+                recipe=entry["original_id"],
+                title=entry["recipe"]["title"].removesuffix(" (adapted)"),
+                swaps=entry["swaps"],
+            )
         update = {"recipe_id": chosen, "side_ids": [], "swapped": []}
+        return Command(goto="offer_sides", update=update)
+
+    def confirm_override(state: State) -> Command:
+        """The customer decides to ignore an allergy for one recipe. Everything about
+        which allergens comes from our own record, never from what the button sent."""
+        row = next(
+            (b for b in state.get("blocked", []) if b["id"] == state.get("override_for")), None
+        )
+        if row is None:
+            return Command(goto="pick_recipe")
+        answer = interrupt({"surface": "AllergyOverride", **row})
+        if (command := typed(answer)) is not None:
+            return command
+        recipe_id, allergens = row["id"], row["allergen_ids"]
+        if not (isinstance(answer, dict) and answer.get("confirm") is True):
+            audit(
+                state,
+                audit_log.OVERRIDE_DECLINED,
+                recipe=recipe_id,
+                title=row["title"],
+                allergens=allergens,
+            )
+            return Command(goto="pick_recipe", update={"override_for": ""})
+        if answer.get("understood") is not True:  # the screen asks for the tick; so do we
+            return Command(goto="confirm_override")
+        try:  # no record, no override
+            audit(
+                state,
+                audit_log.OVERRIDE_CONFIRMED,
+                required=True,
+                recipe=recipe_id,
+                title=row["title"],
+                allergens=allergens,
+            )
+        except Exception:
+            reply = "I couldn't save a record of that choice, so your allergy rules are unchanged."
+            return Command(goto=END, update={"reply": reply})
+        track(state, "allergy_ignored", recipe=recipe_id)
+        update = {
+            "ignored": {**state.get("ignored", {}), recipe_id: allergens},
+            "override_for": "",
+            "recipe_id": recipe_id,
+            "side_ids": [],
+            "swapped": [],
+        }
         return Command(goto="offer_sides", update=update)
 
     def offer_sides(state: State) -> Command:
         paired = state["recipe_id"]
-        if _written(state):
+        if adapted := state.get("adapted", {}).get(paired):
+            paired = adapted["original_id"]  # sides are paired with the dish it came from
+        if (written := state.get("generated")) and paired == written["id"]:
+            # An AI-written dish (or a version of it) has no pairings in the catalog.
             if not state.get("takes_sides"):
                 return Command(goto="check_items", update={"side_ids": []})
             paired = None
@@ -450,7 +599,8 @@ def build_graph(deps: Deps, checkpointer: Any):
                 confirmed=confirmed,
                 denied=denied,
                 swapped=state.get("swapped", []),
-                extra=_written(state),
+                extra=_held(state),
+                waived=_waivers(state),
             )
         except UnsafeRecipeError:
             return Command(goto=END, update={"reply": CHANGED})
@@ -469,6 +619,8 @@ def build_graph(deps: Deps, checkpointer: Any):
             return command
         have = _strings(answer, "have")
         use = _strings(answer, "use_swaps")
+        if used := sorted(set(swaps) & use):
+            audit(state, audit_log.SWAP_ACCEPTED, ingredients=used)
         asked = {line.ingredient_id for line in ask}
         # An unticked doubt means "no", so ignore that pantry entry. An unticked shortfall
         # changes nothing: what the pantry does hold still counts.
@@ -487,7 +639,7 @@ def build_graph(deps: Deps, checkpointer: Any):
             shopping = shop(state)
         except UnsafeRecipeError:
             return Command(goto=END, update={"reply": CHANGED})
-        written = _written(state)
+        written = _held(state)
         if meals := state.get("meal_ids"):
             title = f"your {len(meals)} dinner{'s' if len(meals) > 1 else ''}"
         elif written:
@@ -505,7 +657,8 @@ def build_graph(deps: Deps, checkpointer: Any):
             confirmed=state.get("confirmed", []),
             denied=state.get("denied", []),
             swapped=state.get("swapped", []),
-            extra=_written(state),
+            extra=_held(state),
+            waived=_waivers(state),
         )
 
     def offer(state: State, shopping: Any, title: str) -> Command:
@@ -524,7 +677,12 @@ def build_graph(deps: Deps, checkpointer: Any):
         explanation = explain_options(deps.model, options, list(store_names.values()))
         nearby = [{"id": s.id, "name": s.name, **s.location.model_dump()} for s in stores]
         track(state, "plan_shown", options=len(options))
-        update = {"options": options, "explanation": explanation, "nearby": nearby}
+        update = {
+            "options": options,
+            "explanation": explanation,
+            "nearby": nearby,
+            "warning": _warning(state, ports),
+        }
         return Command(goto="choose_plan", update=update)
 
     def choose_plan(state: State) -> Command:
@@ -533,6 +691,7 @@ def build_graph(deps: Deps, checkpointer: Any):
                 "surface": "PlanComparison",
                 "options": state["options"],
                 "explanation": state["explanation"],
+                "warning": state.get("warning", ""),
                 "home": state["location"],
                 "stores": state.get("nearby", []),
             }
@@ -632,6 +791,7 @@ def build_graph(deps: Deps, checkpointer: Any):
                 "total": str(draft.total),
                 "slots": state["slots"],
                 "notice": state.get("notice", ""),
+                "warning": state.get("warning", ""),
                 "confirmation_token": deps.confirmations.token_for(draft),
             }
         )
@@ -661,6 +821,22 @@ def build_graph(deps: Deps, checkpointer: Any):
             return Command(goto=END, update={"reply": f"Order not placed: {error}."})
         if why := changes_since_review(draft):
             return revised(state, draft, why)
+        try:  # a risky choice goes ahead only with a record of it
+            audit(
+                state,
+                audit_log.ORDER_CONFIRMED,
+                required=bool(_waivers(state) or state.get("adapted")),
+                recipes=_dishes(state),
+                titles=_titles(state, ports),
+                allergy_ignored_for=sorted(_waivers(state)),
+                adapted=sorted(state.get("adapted", {}).keys() & set(_dishes(state))),
+                total=str(draft.total),
+            )
+        except Exception:
+            return Command(
+                goto=END,
+                update={"reply": "Order not placed: I couldn't save a record of your choices."},
+            )
         order_id = deps.orders.place(draft, idempotency_key=draft.draft_id)
         track(state, "order_placed", total=str(draft.total), fulfillment=draft.fulfillment)
         reply = f"Order {order_id} placed: ${draft.total}, {draft.slot_label.lower()}."
@@ -673,7 +849,8 @@ def build_graph(deps: Deps, checkpointer: Any):
         (confirm_pantry, ("understand", "confirm_pantry", "suggest", "check_items")),
         (suggest, ("pick_recipe", "pick_meals", END)),
         (pick_meals, ("understand", "pick_meals", "check_items")),
-        (pick_recipe, ("understand", "pick_recipe", "offer_sides")),
+        (pick_recipe, ("understand", "pick_recipe", "confirm_override", "offer_sides")),
+        (confirm_override, ("understand", "confirm_override", "pick_recipe", "offer_sides", END)),
         (offer_sides, ("understand", "check_items")),
         (check_items, ("understand", "plan", END)),
         (plan, ("choose_plan", END)),
@@ -691,6 +868,44 @@ def _written(state: State) -> list[Recipe]:
     if state.get("meal_ids") or not data or data["id"] != state.get("recipe_id"):
         return []
     return [Recipe.model_validate(data)]
+
+
+def _held(state: State) -> list[Recipe]:
+    """Recipes the conversation holds rather than the catalog: the AI-written one, or an
+    allergy-adapted one, if that is what they picked."""
+    held = _written(state)
+    entry = state.get("adapted", {}).get(state.get("recipe_id") or "")
+    if entry and not state.get("meal_ids"):
+        held.append(Recipe.model_validate(entry["recipe"]))
+    return held
+
+
+def _waivers(state: State) -> dict[str, frozenset[Allergen]]:
+    """Recipe id -> allergens the customer chose to ignore for it, as the domain wants them."""
+    return {
+        r: frozenset(Allergen(a) for a in allergens)
+        for r, allergens in state.get("ignored", {}).items()
+    }
+
+
+def _titles(state: State, ports: Ports) -> list[str]:
+    """What the dishes in this order are called. Ids of AI-written dishes mean nothing later."""
+    held = {r.id: r.title for r in _held(state)}
+    return [held.get(r) or ports.recipes.get(r).title for r in _dishes(state)]
+
+
+def _warning(state: State, ports: Ports) -> str:
+    """Said on the plan and the cart, so an ignored allergy is never out of sight."""
+    lines = []
+    held = {r.id: r.title for r in _held(state)}
+    for recipe_id, allergens in state.get("ignored", {}).items():
+        if recipe_id in _dishes(state):
+            title = held.get(recipe_id) or ports.recipes.get(recipe_id).title
+            names = ", ".join(a.replace("_", " ") for a in allergens)
+            lines.append(f"You chose to ignore your {names} allergy for {title}.")
+    if lines:
+        lines.append("Check every label yourself. We can't see how products are made.")
+    return " ".join(lines)
 
 
 def _dishes(state: State) -> list[str]:

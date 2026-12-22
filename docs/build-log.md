@@ -585,3 +585,40 @@ renderer can show it. A failure falls back to the plain drawing.
 **For your review.** Screens carry the pictures inline, so they are much larger. The line is
 straight, not the driving route (that needs the Route Directions API). Not yet tried with a
 real key: run `examples/maps_live_check.py`.
+
+## Step 30: allergy swaps, a guarded override, and an audit trail
+
+**What.** A recipe an allergy hides can come back as an "adapted" card: `core/domain/adapt.py`
+swaps ingredients using the catalog's substitution list (marked `allergy_only` so shopping
+never uses them) or leaves out an optional one, then the result goes through the same `is_safe`
+check as any recipe. The recipe list also shows what is hidden, each with "Ignore my allergy for
+this recipe", which opens an `AllergyOverride` screen with a required tick. `core/audit.py` and
+its file and Lakebase versions record the choices; `audit_report` and `GET /api/v1/choices` read them.
+
+**Why this way.**
+- The override is a button, never chat text, because a misread sentence must not switch off an
+  allergy rule (the same reason chat can't remove an allergy).
+- The allergens come from our own record of what the recipe contains, not from the button.
+- It applies to one recipe and one allergen set: `check_gap` and shopping take a per-recipe
+  waiver, and sourcing lets those products through only for the ingredients that carry the
+  allergen. A new search forgets it.
+- No audit log, no override: the entry is written before it takes effect, and an order with an
+  ignored allergy isn't placed if its record can't be saved.
+- The audit log is separate from events, which are erased with the customer; it keeps entries
+  for a year under an anonymous id after "Delete my data".
+
+**Checked.** Tests, including breaking each safeguard on purpose (tick not needed, waiver for
+every recipe, audit failure ignored, shopping filter off) to see a test fail; a run against the
+local server with the offline model.
+
+**AI-written dishes.** If you ask for a dish we don't hold and an allergy holds back what the
+model writes, the screen now says so ("AI wrote Paneer Tikka Masala, but it contains milk, which
+you avoid") instead of "I couldn't find it", and offers a version with swaps and the guarded
+override for that dish. Audit entries carry the dish title, since an AI dish's id means nothing
+later. A dish a reviewer rejected gets neither. The suggested questions moved to a left pane.
+
+**For your review.** Not tried in a browser (the screens pass the A2UI schemas). Meal plans
+don't offer swaps or the override. Sides stay filtered by the allergy. The swaps are sample
+data. The Lakebase table is tested on a local Postgres only; whether to offer the override at
+all is a privacy, legal and food-safety decision.
+

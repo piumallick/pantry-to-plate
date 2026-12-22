@@ -17,6 +17,7 @@ from pantry_agent.adapters.memory import sample_metro
 from pantry_agent.adapters.memory.orders import MemoryOrderGateway
 from pantry_agent.adapters.memory.repos import sample_ports
 from pantry_agent.adapters.memory.scripted_model import ScriptedModel
+from pantry_agent.core import audit
 from pantry_agent.core.domain.ingredients import Allergen
 from pantry_agent.core.domain.pantry import PantryItem, PantrySource
 from pantry_agent.core.domain.quantities import Quantity, Unit
@@ -215,3 +216,32 @@ def test_events_and_purchase_dates_are_stored(pool):
     item = PantryItem(ingredient_id="ing:rice", source=PantrySource.CHAT, added_on=date(2026, 1, 2))
     repo.save(customer, [item])
     assert repo.get(customer) == [item]
+
+
+def test_audit_entries_are_stored_unlinked_and_purged(pool):
+    log, customer = lakebase.LakebaseAuditLog(pool), someone()
+    log.record(customer, audit.OVERRIDE_CONFIRMED, {"recipe": "rcp:x", "allergens": ["milk"]})
+    (mine,) = log.entries(customer_ref=customer)
+    assert (mine.kind, mine.data) == (
+        audit.OVERRIDE_CONFIRMED,
+        {"recipe": "rcp:x", "allergens": ["milk"]},
+    )
+    with pytest.raises(ValueError):
+        log.record(customer, "made_up", {})
+
+    log.unlink(customer)
+    assert log.entries(customer_ref=customer) == []
+    assert [
+        e
+        for e in log.entries(kind=audit.OVERRIDE_CONFIRMED)
+        if e.customer_ref.startswith("erased:")
+    ]
+
+    with pool.connection() as conn:  # an entry from over a year ago
+        conn.execute(
+            "INSERT INTO pantry.audit_entry (at, customer_ref, kind, data)"
+            " VALUES (now() - interval '400 days', 'old-one', %s, '{}')",
+            (audit.OVERRIDE_DECLINED,),
+        )
+    assert not log.entries(customer_ref="old-one")  # already out of sight
+    assert log.purge() >= 1

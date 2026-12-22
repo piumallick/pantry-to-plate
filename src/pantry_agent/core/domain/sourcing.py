@@ -7,11 +7,12 @@ The result is the grid the trip optimizer (step 4) works from:
 from __future__ import annotations
 
 import math
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
+from types import MappingProxyType
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,6 +20,7 @@ from pantry_agent.core.domain.gap import GapLine, GapReport
 from pantry_agent.core.domain.ingredients import Allergen
 from pantry_agent.core.domain.ontology import Ontology, convert_like, lineage
 from pantry_agent.core.domain.quantities import Quantity
+from pantry_agent.core.domain.recommend import is_safe_ingredient
 from pantry_agent.core.domain.substitutions import Substitution
 
 # A product at least this likely to be on the shelf counts as "likely".
@@ -90,9 +92,28 @@ def source_needs(
     preference: PackPreference = PackPreference.LEAST_LEFTOVER,
     avoid: Collection[Allergen] = (),
     substitutions: Collection[Substitution] = (),
+    waived: Mapping[str, Collection[Allergen]] = MappingProxyType({}),
 ) -> tuple[SourcedNeed, ...]:
-    """Pick one product per store for every line the user has to buy."""
-    safe = [p for p in products if p.allergens.isdisjoint(avoid)]  # hard filter
+    """Pick one product per store for every line the user has to buy.
+
+    waived: ingredient id -> allergens the customer chose to ignore for that ingredient,
+    because a recipe they confirmed needs it. It lets those products through for that
+    line only; every other line keeps the full allergy filter.
+    """
+    products = list(products)
+    pools: dict[frozenset, list[Product]] = {}
+
+    def safe_for(line: GapLine) -> list[Product]:
+        line_avoid = frozenset(avoid) - frozenset(waived.get(line.ingredient_id, ()))
+        if line_avoid not in pools:  # hard filter, on the product and on its ingredient
+            pools[line_avoid] = [
+                p
+                for p in products
+                if p.allergens.isdisjoint(line_avoid)
+                and is_safe_ingredient(p.ingredient_id, line_avoid, ontology)
+            ]
+        return pools[line_avoid]
+
     offers_by_sku: dict[str, list[Offer]] = {}
     for offer in offers:
         if offer.p_available > 0:
@@ -102,7 +123,7 @@ def source_needs(
     for line in report.to_buy:
         candidates: dict[str, list[tuple[tuple, Choice]]] = {}
         swaps = [s for s in substitutions if s.ingredient_id == line.ingredient_id]
-        for product in safe:
+        for product in safe_for(line):
             kinds = lineage(product.ingredient_id, ontology)
             # The exact ingredient (or a more specific kind), else a substitute.
             sub = None

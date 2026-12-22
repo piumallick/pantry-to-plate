@@ -6,6 +6,7 @@
     DELETE /api/v1/customer                    delete the customer's stored data
     POST /api/v1/recipes/import              {"text", "source_url"?}: queue a pasted recipe
     GET, PUT /api/v1/profile                   allergies, diet and household size
+    GET  /api/v1/choices                       the customer's own audit trail
     POST /api/v1/feedback/not-found            {"store_id", "sku"}: it wasn't on the shelf
     GET  /api/v1/capabilities                  A2UI agent capabilities
 
@@ -211,6 +212,14 @@ def create_app(session: AgentSession, edge_key: str) -> FastAPI:
     @app.put("/api/v1/profile")
     def save_profile(body: Settings, who: str = Depends(customer)) -> Settings:
         return _settings(session.save_profile(who, body.avoid, body.diet, body.household_size))
+
+    @app.get("/api/v1/choices")
+    def choices(who: str = Depends(customer)) -> list[dict]:
+        """Choices recorded for this customer, such as ignoring an allergy for a recipe."""
+        return [
+            {"at": e.at.isoformat(), "kind": e.kind, "data": e.data}
+            for e in session.my_choices(who)
+        ]
 
     @app.post("/api/v1/feedback/not-found", status_code=204)
     def not_found(body: NotFound, who: str = Depends(customer)) -> None:

@@ -26,9 +26,12 @@
   <p id="banner" class="banner" hidden></p>
   <ol id="steps" class="steps" aria-label="Progress"></ol>
   <div class="layout">
+    <aside id="suggestions" class="suggestions" aria-label="Suggested questions">
+      <h2>Try asking</h2>
+      <div id="chips" class="chips"></div>
+    </aside>
     <main class="chat">
       <div id="log" class="log" aria-live="polite"></div>
-      <div id="chips" class="chips"></div>
       <form id="composer" class="composer">
         <label class="attach" title="Add a photo of your food">
           <input id="photo" type="file" accept="image/*">

@@ -26,3 +26,17 @@ def a2ui_messages(monkeypatch):
 
     monkeypatch.setattr(session, "transition", checked)
     return sent
+
+
+@pytest.fixture(autouse=True)
+def audit_file_in_tmp(monkeypatch, tmp_path):
+    """A test that builds the app must not leave an audit file in the project folder."""
+    from pathlib import Path
+
+    from pantry_agent.adapters.http import main
+
+    monkeypatch.setattr(
+        main,
+        "audit_file",
+        lambda env: Path(env.get("PANTRY_AUDIT_FILE") or tmp_path / "audit.jsonl"),
+    )

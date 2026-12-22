@@ -57,7 +57,7 @@ set -a && source .env && set +a && .venv/bin/python -m pantry_agent.adapters.dat
 
 **Check:** prints "Tables are ready." The `pantry` schema holds `pantry_item`,
 `customer_profile`, `used_confirmation`, `event` and `checkpoint*` tables. Run it again after
-an upgrade: it adds new tables and columns.
+an upgrade: it adds new tables and columns (the `audit_entry` table arrived later).
 
 ## 3. Travel times (Azure Maps)
 
@@ -175,6 +175,10 @@ failed" warning. The package calls, the table property and the permissions are u
 
 ## Known gaps before any real user
 
+- The allergy override and audit trail (`audit_entry`) are a prototype: agree with privacy and
+  legal whether customers may ignore an allergy at all, the warning's wording, and the one-year
+  retention after "Delete my data". Have food safety review the swaps (milk to coconut milk,
+  butter to oil, shrimp to tofu are sample data)
 - Sample catalog, stores, prices, stock and order system
 - No payment step
 - Cooking steps, shelf lives, diet facts and offers are sample content; have food safety and

@@ -172,20 +172,31 @@ def _status(row: dict) -> str:
     return text
 
 
+_BADGES = {"generated": "AI-written", "adapted": "Adapted for your allergy"}
+
+
 def _recipes(screen: dict, custom: bool):
+    blocked = [
+        row | {"detail": f"Contains {row['allergens']}, which you told us you avoid."}
+        for row in screen.get("blocked", [])
+    ]
     data = {
+        "blocked": blocked,
         "recipes": [
             row
             | {
                 "image": row.get("image") or PLACEHOLDER_IMAGE,
-                "badge": "AI-written" if row.get("source") == "generated" else "",
+                "badge": "AI-written, adapted for your allergy"
+                if row.get("ai_written")
+                else _BADGES.get(row.get("source"), ""),
+                "swaps_text": "Changes: " + "; ".join(row["swaps"]) if row.get("swaps") else "",
                 "time": f"{row['time_min']} min",
                 "status": _status(row),
                 "method": _method(row.get("steps", [])),
                 "ingredients_text": "\n".join(f"• {i}" for i in row.get("ingredients", [])),
             }
             for row in screen["recipes"]
-        ]
+        ],
     }
     body = [
         _c("recipes", "List", children=_each("recipeCard", "/recipes"), direction="horizontal"),
@@ -199,6 +210,7 @@ def _recipes(screen: dict, custom: bool):
                 "recipeTitle",
                 "recipeTime",
                 "recipeStatus",
+                "recipeSwaps",
                 "recipeIngredients",
                 "recipeMethod",
                 "cook",
@@ -209,21 +221,87 @@ def _recipes(screen: dict, custom: bool):
         _text("recipeTitle", _bind("title")),
         _text("recipeTime", _bind("time"), variant="caption"),
         _text("recipeStatus", _bind("status"), variant="caption"),
+        _text("recipeSwaps", _bind("swaps_text"), variant="caption"),
         _text("recipeIngredients", _bind("ingredients_text"), variant="caption"),
         _c("recipeMethod", "Modal", trigger="methodLabel", content="methodList"),
         _text("methodLabel", "How to make it"),
         _c("methodList", "List", children=_each("methodStep", "method")),
         _text("methodStep", _bind("text")),
         *_button("cook", "Cook this", "pick_recipe", {"recipe_id": _bind("id")}),
+        _text("blockedHeading", "Hidden because of your allergies" if blocked else ""),
+        _c("blocked", "List", children=_each("blockedCard", "/blocked")),
+        _c("blockedCard", "Card", child="blockedBody"),
+        _c("blockedBody", "Column", children=["blockedTitle", "blockedWhy", "ignore"]),
+        _text("blockedTitle", _bind("title")),
+        _text("blockedWhy", _bind("detail"), variant="caption"),
+        *_button(
+            "ignore",
+            "Ignore my allergy for this recipe…",
+            "override_allergy",
+            {"recipe_id": _bind("id")},
+            variant="borderless",
+        ),
     ]
     title, craving = "What would you like to cook?", screen.get("craving", "")
-    if screen.get("missed"):
+    if withheld := screen.get("withheld"):
+        title = (
+            f"AI wrote {withheld['title']}, but it contains {withheld['allergens']}, "
+            "which you avoid."
+        )
+        title += (
+            " Here is a version with swaps, or other ideas."
+            if any(r.get("swaps") for r in screen["recipes"])
+            else " Here are other ideas."
+        )
+    elif screen.get("missed"):
         title = f"I couldn't find “{craving}”. How about one of these?"
     elif any(r.get("source") == "generated" for r in screen["recipes"]):
         title = "That one isn't in our recipes, so AI wrote it. Check the ingredients."
     elif craving:
         title = f"Here's what fits “{craving}”"
-    return title, body, ["recipes"], [], data
+    return title, body, ["recipes", "blockedHeading", "blocked"], [], data
+
+
+def _override(screen: dict, custom: bool):
+    """Asks, in plain words, before an allergy is ignored for one recipe."""
+    kinds = screen["allergens"]
+    data = {
+        "understood": False,
+        "summary": (
+            f"{screen['title']} contains {kinds}, which you told us you avoid. "
+            "Eating it could cause an allergic reaction, which can be serious."
+        ),
+    }
+    body = [
+        _text("risk", data["summary"]),
+        _text(
+            "where", "Ingredients with it: " + ", ".join(screen["ingredients"]), variant="caption"
+        ),
+        _text(
+            "scope",
+            "This applies to this recipe in this conversation only. Your saved allergies "
+            "stay as they are, and we keep a record that you chose this.",
+            variant="caption",
+        ),
+        _c(
+            "understood",
+            "CheckBox",
+            label="I understand, and I choose to ignore my allergy for this recipe.",
+            value=_bind("/understood"),
+        ),
+    ]
+    buttons = [
+        _button(
+            "ok",
+            "Ignore my allergy for this recipe",
+            "confirm_override",
+            {"understood": _bind("/understood")},
+            checks=[_check(_bind("/understood"), "Tick the box to continue")],
+        ),
+        _button("keep", "Keep my allergy rules", "cancel_override", {}),
+    ]
+    title = f"Ignore your {kinds} allergy for {screen['title']}?"
+    return title, body, ["risk", "where", "scope", "understood"], buttons, data
 
 
 def _sides(screen: dict, custom: bool):
@@ -365,7 +443,11 @@ def _plan(option: dict) -> dict:
 def _plans(screen: dict, custom: bool, maps: MapDrawer = schematic):
     home, stores = screen.get("home"), screen.get("stores") or []
     options = [_plan(o) for o in screen["options"]]
-    data = {"options": options, "explanation": screen.get("explanation", "")}
+    data = {
+        "options": options,
+        "explanation": screen.get("explanation", ""),
+        "warning": screen.get("warning", ""),
+    }
     overview, card_map = [], []
     if home and stores:
         best = screen["options"][0]  # the recommended one comes first
@@ -461,6 +543,7 @@ def _cart(screen: dict, custom: bool):
         "slot": [draft["slot_id"]],
         "quoted_slot": draft["slot_id"],
         "notice": screen["notice"],
+        "warning": screen.get("warning", ""),
     }
     slots = [
         {
@@ -520,6 +603,7 @@ _SCREENS: dict[str, Callable] = {
     "ItemCheck": _item_check,
     "PlanComparison": _plans,
     "CartReview": _cart,
+    "AllergyOverride": _override,
 }
 
 
@@ -535,6 +619,8 @@ def compose(
     drawn = {"maps": maps} if build is _plans else {}
     title, body, shown, buttons, data = build(screen, custom, **drawn)
     note = [_text("why", _bind("/explanation"))] if data.get("explanation") else []
+    if data.get("warning"):  # an ignored allergy stays in sight on the plan and the cart
+        note = [_text("warning", _bind("/warning")), *note]
     root = _c(
         "root",
         "Column",
@@ -603,9 +689,13 @@ def fallback_text(screen: dict) -> str:
     """For clients that can't draw A2UI, and for reading transcripts."""
     title, _, _, _, data = _SCREENS[screen["surface"]](screen, False)
     rows = []
-    for key in ("items", "swaps", "recipes", "meals", "sides", "options", "lines"):
+    for key in ("items", "swaps", "recipes", "blocked", "meals", "sides", "options", "lines"):
         for row in data.get(key, []):
             name = row.get("title") or row.get("name") or ", ".join(row.get("labels", []))
+            if key == "blocked":
+                name = f"{name} (hidden: contains {row['allergens']})"
+            if key == "recipes" and row.get("swaps"):
+                name = f"{name} ({'; '.join(row['swaps'])})"
             if key == "options":
                 name = f"{name}: {row['fulfillment']}, ${row['price']}"
             if key == "swaps":
@@ -613,6 +703,6 @@ def fallback_text(screen: dict) -> str:
             rows.append(f"- {name}")
     if "total" in data:
         rows.append(f"Total ${data['total']}. {data['notice']}".strip())
-    note = [data["explanation"]] if data.get("explanation") else []
+    note = [t for t in (data.get("warning"), data.get("explanation"), data.get("summary")) if t]
     near = ["Stores near you:", *(s["text"] for s in data["nearby"])] if "nearby" in data else []
     return "\n".join([title, *note, *rows, *near])

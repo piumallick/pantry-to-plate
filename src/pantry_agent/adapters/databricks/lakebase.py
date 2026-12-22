@@ -21,6 +21,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
+from pantry_agent.core.audit import KINDS, AuditEntry
 from pantry_agent.core.domain.pantry import PantryItem
 from pantry_agent.core.domain.quantities import Quantity
 from pantry_agent.core.domain.recipes import Recipe
@@ -57,6 +58,15 @@ CREATE TABLE IF NOT EXISTS {SCHEMA}.event (
 );
 CREATE INDEX IF NOT EXISTS event_name_at ON {SCHEMA}.event (name, at);
 CREATE INDEX IF NOT EXISTS event_customer ON {SCHEMA}.event (customer_ref);
+
+CREATE TABLE IF NOT EXISTS {SCHEMA}.audit_entry (
+    at           timestamptz NOT NULL DEFAULT now(),
+    customer_ref text NOT NULL,
+    kind         text NOT NULL,
+    data         jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audit_entry_customer ON {SCHEMA}.audit_entry (customer_ref, at);
+CREATE INDEX IF NOT EXISTS audit_entry_kind_at ON {SCHEMA}.audit_entry (kind, at);
 
 CREATE TABLE IF NOT EXISTS {SCHEMA}.customer_profile (
     customer_ref text PRIMARY KEY,
@@ -327,6 +337,51 @@ class LakebaseEventLog:
             conn.execute(f"DELETE FROM {SCHEMA}.event WHERE customer_ref = %s", (customer_ref,))
 
 
+class LakebaseAuditLog:
+    def __init__(self, pool: ConnectionPool) -> None:
+        self._pool = pool
+
+    def record(self, customer_ref: str, kind: str, data: dict) -> None:
+        if kind not in KINDS:
+            raise ValueError(f"unknown audit entry: {kind}")
+        with self._pool.connection() as conn:
+            conn.execute(
+                f"INSERT INTO {SCHEMA}.audit_entry (customer_ref, kind, data) VALUES (%s, %s, %s)",
+                (customer_ref, kind, Jsonb(data)),
+            )
+
+    def entries(
+        self,
+        customer_ref: str | None = None,
+        kind: str | None = None,
+        since: datetime | None = None,
+    ) -> list[AuditEntry]:
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                f"SELECT at, customer_ref, kind, data FROM {SCHEMA}.audit_entry"
+                " WHERE (%(who)s::text IS NULL OR customer_ref = %(who)s)"
+                " AND (%(kind)s::text IS NULL OR kind = %(kind)s)"
+                " AND (%(since)s::timestamptz IS NULL OR at >= %(since)s)"
+                " AND at >= now() - interval '1 year' ORDER BY at",
+                {"who": customer_ref, "kind": kind, "since": since},
+            ).fetchall()
+        return [AuditEntry.model_validate(row) for row in rows]
+
+    def unlink(self, customer_ref: str) -> None:
+        with self._pool.connection() as conn:
+            conn.execute(
+                f"UPDATE {SCHEMA}.audit_entry SET customer_ref = %s WHERE customer_ref = %s",
+                (f"erased:{uuid.uuid4().hex}", customer_ref),
+            )
+
+    def purge(self) -> int:
+        with self._pool.connection() as conn:
+            cursor = conn.execute(
+                f"DELETE FROM {SCHEMA}.audit_entry WHERE at < now() - interval '1 year'"
+            )
+            return cursor.rowcount
+
+
 class LakebaseReviewQueue:
     def __init__(self, pool: ConnectionPool) -> None:
         self._pool = pool
@@ -393,6 +448,7 @@ def purge(pool: ConnectionPool, days: int) -> int:
         conn.execute("DELETE FROM used_confirmation WHERE used_at < now() - interval '1 day'")
         conn.execute("DELETE FROM turn_lock WHERE expires_at < now()")
         conn.execute("DELETE FROM event WHERE at < now() - interval '1 year'")
+        conn.execute("DELETE FROM audit_entry WHERE at < now() - interval '1 year'")
     return deleted
 
 

@@ -79,7 +79,9 @@ def test_an_allergy_keeps_an_unsafe_ai_recipe_away():
     ports.profiles.profiles["c1"] = UserProfile(avoid=frozenset({Allergen.EGG}))
     app = App(ports).say("I want to make pancakes")
     assert "Pancakes" not in [r["title"] for r in app.data["recipes"]]
-    assert "couldn't find" in json.dumps(app.surface)
+    # It says why, instead of claiming it couldn't find the dish.
+    assert "AI wrote Pancakes, but it contains egg, which you avoid" in json.dumps(app.surface)
+    assert "couldn't find" not in json.dumps(app.surface)
 
 
 def test_a_curated_dish_is_not_rewritten():

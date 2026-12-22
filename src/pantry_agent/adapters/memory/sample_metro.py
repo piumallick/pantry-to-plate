@@ -340,6 +340,26 @@ SUBSTITUTIONS = [
     Substitution(ingredient_id="ing:saffron", substitute_id="ing:turmeric", quality=0.5),
     Substitution(ingredient_id="ing:lemon", substitute_id="ing:lime", quality=0.8, ratio=1),
     Substitution(ingredient_id="ing:paneer", substitute_id="ing:tofu", quality=0.6),
+    # Only for rewriting a recipe around an allergy (see core/domain/adapt.py).
+    Substitution(
+        ingredient_id="ing:milk", substitute_id="ing:coconut_milk", quality=0.6, allergy_only=True
+    ),
+    Substitution(
+        ingredient_id="ing:cream", substitute_id="ing:coconut_milk", quality=0.7, allergy_only=True
+    ),
+    Substitution(
+        ingredient_id="ing:yogurt", substitute_id="ing:coconut_milk", quality=0.5, allergy_only=True
+    ),
+    Substitution(
+        ingredient_id="ing:butter",
+        substitute_id="ing:oil",
+        quality=0.7,
+        ratio=0.75,
+        allergy_only=True,
+    ),
+    Substitution(
+        ingredient_id="ing:shrimp", substitute_id="ing:tofu", quality=0.5, allergy_only=True
+    ),
 ]
 
 

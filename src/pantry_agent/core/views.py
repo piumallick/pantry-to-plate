@@ -5,14 +5,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 from decimal import Decimal
 
+from pantry_agent.core.domain.adapt import Adaptation, swap_texts
 from pantry_agent.core.domain.gap import GapLine
 from pantry_agent.core.domain.ontology import Ontology
 from pantry_agent.core.domain.quantities import Unit
-from pantry_agent.core.domain.recipes import RecipeSource
+from pantry_agent.core.domain.recipes import Recipe, RecipeSource
 from pantry_agent.core.domain.recommend import RecipeMatch
 from pantry_agent.core.domain.substitutions import Substitution
 from pantry_agent.core.orders import OrderDraft, OrderLine, Slot
-from pantry_agent.core.service import ShoppingPlan
+from pantry_agent.core.service import Blocked, ShoppingPlan, carried
 
 
 def pantry_row(ingredient_id: str, name: str, amount: float | None, unit: Unit | None) -> dict:
@@ -24,7 +25,13 @@ def pantry_row(ingredient_id: str, name: str, amount: float | None, unit: Unit |
     }
 
 
-def recipe_card(match: RecipeMatch, ontology: Ontology) -> dict:
+def recipe_card(
+    match: RecipeMatch,
+    ontology: Ontology,
+    adaptation: Adaptation | None = None,
+    *,
+    ai_written: bool = False,
+) -> dict:
     card = {
         "id": match.recipe.id,
         "title": match.recipe.title,
@@ -36,8 +43,11 @@ def recipe_card(match: RecipeMatch, ontology: Ontology) -> dict:
         "steps": list(match.recipe.steps),
         "use_first": [ontology[i].name for i in match.use_first],
     }
-    if match.recipe.source is RecipeSource.GENERATED:
-        # Shown so the user can judge what the model wrote.
+    if adaptation:
+        card["swaps"] = swap_texts(adaptation.swaps, ontology)
+        card["ai_written"] = ai_written  # the dish the swaps were made to was written by AI
+    if match.recipe.source in (RecipeSource.GENERATED, RecipeSource.ADAPTED):
+        # Shown so the user can judge what the model wrote, or what was swapped.
         card["ingredients"] = [
             f"{line.quantity} {ontology[line.ingredient_id].name}".replace(" each ", " ")
             if line.quantity
@@ -45,6 +55,31 @@ def recipe_card(match: RecipeMatch, ontology: Ontology) -> dict:
             for line in match.recipe.ingredients
         ]
     return card
+
+
+def adapted_entry(recipe: Recipe, adaptation: Adaptation) -> dict:
+    """What the conversation keeps about an adapted recipe, as plain JSON."""
+    return {
+        "recipe": recipe.model_dump(mode="json"),
+        "original_id": adaptation.original_id,
+        "swaps": [[s.ingredient_id, s.substitute_id] for s in adaptation.swaps],
+    }
+
+
+def blocked_row(blocked: Blocked, ontology: Ontology) -> dict:
+    """A recipe an allergy hides: what the customer is shown before they can ignore it."""
+    words = [a.value.replace("_", " ") for a in blocked.allergens]
+    return {
+        "id": blocked.recipe.id,
+        "title": blocked.recipe.title,
+        "allergen_ids": [a.value for a in blocked.allergens],
+        "allergens": ", ".join(words),
+        "ingredients": [
+            ontology[line.ingredient_id].name
+            for line in blocked.recipe.ingredients
+            if carried(line.ingredient_id, blocked.allergens, ontology)
+        ],
+    }
 
 
 def check_row(line: GapLine, ontology: Ontology) -> dict:

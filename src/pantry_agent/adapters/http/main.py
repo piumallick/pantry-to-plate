@@ -39,12 +39,14 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
+from pantry_agent.adapters.audit_report import audit_file
 from pantry_agent.adapters.azure.maps import AzureMapsTravel
 from pantry_agent.adapters.azure.static_map import AzureStaticMap
 from pantry_agent.adapters.events_report import events_file
 from pantry_agent.adapters.gateway.providers import chat_from_env, with_env_file
 from pantry_agent.adapters.gateway.recipe_search import DEFAULT_MODEL, EmbeddingSearch
 from pantry_agent.adapters.http.app import create_app
+from pantry_agent.adapters.memory.audit import FileAuditLog
 from pantry_agent.adapters.memory.events import FileEventLog
 from pantry_agent.adapters.memory.orders import MemoryOrderGateway
 from pantry_agent.adapters.memory.repos import (
@@ -110,12 +112,15 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
         saver = lakebase.checkpointer(pool)
         review = lakebase.LakebaseReviewQueue(pool)
         events = lakebase.LakebaseEventLog(pool)
+        audit = lakebase.LakebaseAuditLog(pool)
     else:
         from langgraph.checkpoint.memory import InMemorySaver
 
         saver = InMemorySaver()
         review = FileReviewQueue(queue_file(env))
         events = FileEventLog(events_file(env))
+        audit = FileAuditLog(audit_file(env))
+        audit.purge()  # entries older than a year
         if env.get("PANTRY_PROFILE_FILE"):
             ports = replace(ports, profiles=FileProfiles(Path(env["PANTRY_PROFILE_FILE"])))
     ports = replace(
@@ -123,6 +128,7 @@ def build_app(env: Mapping[str, str] = os.environ) -> FastAPI:
         review=review,
         recipes=ReviewedRecipes(MemoryRecipes(), review),
         events=events,
+        audit=audit,
         availability=ReportedAvailability(MemoryAvailability(), events),
     )
     # After the line above, so approved recipes are searched too.

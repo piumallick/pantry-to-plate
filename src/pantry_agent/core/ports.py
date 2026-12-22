@@ -20,6 +20,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from pantry_agent.core.audit import AuditLog
 from pantry_agent.core.domain.ingredients import Allergen, Diet
 from pantry_agent.core.domain.ontology import Ontology
 from pantry_agent.core.domain.optimizer import OnlineOption, TravelMinutes, TripPreferences
@@ -190,4 +191,5 @@ class Ports:
     history: PurchaseHistory | None = None
     review: ReviewQueue | None = None
     events: EventLog | None = None
+    audit: AuditLog | None = None  # without it, the allergy override is not offered
     deals: DealProvider | None = None

@@ -35,6 +35,10 @@ tomato omelette and garlic butter rice.
 - "Delete my data", conversation expiry (30 days)
 - Allergy, diet (vegetarian, vegan) and household size settings, also picked up from chat and
   saved unless you say not to ("just for today"). Chat never removes an allergy
+- Recipes an allergy hides are offered rewritten with safe swaps ("Adapted for your allergy": for
+  example milk to coconut milk, or a garnish left out), checked by the same rule as any recipe
+- The same for a dish the AI writes: if an allergy holds it back, the screen says why
+- A guarded way to ignore an allergy for one recipe (see below), with an audit trail of choices
 - Cooking steps for the sample recipes (written for four; AI-written dishes have none)
 - Meal plans: several dinners with one combined shop ("plan 3 dinners")
 - "Use it up first": food close to spoiling ranks its recipes higher, from estimated shelf lives
@@ -47,6 +51,27 @@ tomato omelette and garlic butter rice.
 "Add a recipe" on the web page takes pasted text from anywhere (a site, a video description, a
 post) and an optional source link, which is saved but never opened. It needs a real model. Only
 the ingredients are kept, every one must be on the app's list, and it waits for review.
+
+## Ignoring an allergy for one recipe, and the audit trail
+
+Recipes hidden by the customer's allergies are listed under "Hidden because of your allergies"
+with a button to ignore the allergy for that one. Only the button works (typing "ignore my
+allergy" does nothing), a screen names the allergens and needs a ticked box, and it lasts for
+that recipe in that conversation. Saved allergies never change, the plan and cart repeat a
+warning, and the next search starts with the rules back on. The choice is written to the audit
+log first; if that fails the allergy stays on, and without an audit log the button isn't shown.
+
+The audit log also records adapted recipes picked, swaps from home accepted, allergy changes
+(chat or settings) and orders, as ids only, never typed text. "Delete my data" cuts the link to
+the person but keeps the entries for a year.
+
+```bash
+.venv/bin/python -m pantry_agent.adapters.audit_report --days 30
+```
+
+Customers can read their own entries at `GET /api/v1/choices`. Locally the log is `.audit.jsonl`
+(`PANTRY_AUDIT_FILE` moves it). This is a prototype: whether to offer the override at all, the
+wording of its warning and the retention period need review by privacy, legal and food safety.
 
 ## Review AI-written and pasted recipes
 

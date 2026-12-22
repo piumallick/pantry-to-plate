@@ -106,3 +106,40 @@ def test_need_without_amount_buys_one_pack():
 def test_lines_that_need_a_check_are_not_sourced():
     unsure = report(q(1, Unit.CUP), status=GapStatus.CHECK)
     assert source_needs(unsure, [SMALL], OFFERS, ONTOLOGY) == ()
+
+
+def test_a_waiver_lets_an_allergen_product_through_for_that_ingredient_only():
+    # Basmati rice is a kind of rice, so this product could serve either line.
+    nutty = product(
+        "nutty", q(1, Unit.LB), ingredient_id="ing:rice_basmati", allergens={Allergen.PEANUT}
+    )
+    both = GapReport(
+        (
+            GapLine("ing:rice", GapStatus.MISSING, True, q(1, Unit.CUP), q(1, Unit.CUP)),
+            GapLine("ing:rice_basmati", GapStatus.MISSING, True, q(1, Unit.CUP), q(1, Unit.CUP)),
+        )
+    )
+    peanut = {Allergen.PEANUT}
+    first, second = source_needs(
+        both,
+        [nutty],
+        [offer("nutty", "3.00")],
+        ONTOLOGY,
+        avoid=peanut,
+        waived={"ing:rice": peanut},
+    )
+    assert first.by_store["s1"].product.sku == "nutty"  # waived for this ingredient
+    assert second.by_store == {}  # the same product stays refused for every other line
+
+
+def test_a_waiver_for_one_allergen_does_not_let_another_through():
+    nutty = product("nutty", q(1, Unit.LB), allergens={Allergen.PEANUT, Allergen.EGG})
+    (need,) = source_needs(
+        report(q(1, Unit.CUP)),
+        [nutty],
+        [offer("nutty", "3.00")],
+        ONTOLOGY,
+        avoid={Allergen.PEANUT, Allergen.EGG},
+        waived={"ing:rice": {Allergen.PEANUT}},
+    )
+    assert need.by_store == {}

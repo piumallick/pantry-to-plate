@@ -41,9 +41,12 @@ function reset() {
   chips();
 }
 
-// Suggestions start something new, so they stay out of the way while a screen awaits an answer.
+// Suggestions start something new, so they are dimmed and switched off while a screen awaits
+// an answer. The left pane keeps its place, so the chat doesn't jump sideways.
 function chips() {
-  $("chips").hidden = latest !== null;
+  const off = latest !== null;
+  $("suggestions").classList.toggle("off", off);
+  $("chips").querySelectorAll("button").forEach((b) => { b.disabled = off; });
 }
 
 function bubble(who, ...content) {
@@ -169,6 +172,9 @@ function summarize({ name, context }, data) {
     return `In your kitchen: ${kept.join(", ") || "nothing ticked"}`;
   }
   if (name === "pick_recipe") return `Cooking: ${data.recipes.find((r) => r.id === context.recipe_id)?.title}`;
+  if (name === "override_allergy") return "";  // the confirmation screen follows
+  if (name === "confirm_override") return "Allergy ignored for this recipe, as you chose";
+  if (name === "cancel_override") return "Kept your allergy rules";
   if (name === "choose_sides" || name === "skip_sides") {
     const sides = (context.sides ?? []).filter((s) => s.chosen).map((s) => s.title);
     return sides.length ? `On the side: ${sides.join(", ")}` : "No side dish";

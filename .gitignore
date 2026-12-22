@@ -9,6 +9,7 @@ dist/
 *.egg-info/
 azure-map.jpg
 .events.jsonl*
+.audit.jsonl*
 .profiles.json*
 
 # Local machine files
